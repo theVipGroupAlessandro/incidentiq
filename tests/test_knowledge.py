@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from app.corpus import load_corpus
-from app.knowledge import MemoryKnowledge, PostgresKnowledge, query_text, retrieve_knowledge
+from app.knowledge import MemoryKnowledge, PostgresKnowledge, query_text, retrieve_knowledge, support_level
 
 
 def fake_encode(texts):
@@ -50,7 +50,7 @@ def test_query_text_modes():
 
 
 def test_incidents_come_only_from_the_cause_service(search):
-    result = retrieve_knowledge(search, FakeGraph(), "Checkout fails", service="gateway", cause=CAUSE, threshold=0.0)
+    result = retrieve_knowledge(search, FakeGraph(), "Checkout fails", service="gateway", cause=CAUSE, zone=(0.0, 0.0))
     assert result.incident_services == ["payment"]
     assert all(doc["root_service"] == "payment" for doc, _ in result.incidents)
     assert result.incidents[0][0]["evidence_id"] in {"INC-001", "INC-013"}  # the two pool exhaustions on payment
@@ -58,21 +58,21 @@ def test_incidents_come_only_from_the_cause_service(search):
 
 def test_adrs_are_accepted_and_superseded_ones_never_appear(search):
     result = retrieve_knowledge(search, FakeGraph(), "How much memory should order get?", service="order",
-                                threshold=0.0)
+                                zone=(0.0, 0.0))
     ids = [doc["evidence_id"] for doc, _ in result.adrs]
     assert len(ids) == 2 and "ADR-003" not in ids
 
 
 def test_without_a_cause_incidents_come_from_the_selected_service_and_its_callees(search):
     result = retrieve_knowledge(search, FakeGraph(), "Order reports timeouts calling payment", service="order",
-                                threshold=0.0)
+                                zone=(0.0, 0.0))
     assert result.incident_services == ["inventory", "notification", "order", "payment"]
 
 
 def test_search_widens_and_flags_insufficient_evidence_when_nothing_is_similar(search):
     result = retrieve_knowledge(search, FakeGraph(), "Checkout fails", service="gateway", cause=CAUSE,
-                                threshold=2.0)  # unreachable threshold
-    assert result.widened and not result.sufficient
+                                zone=(2.0, 2.0))  # unreachable zone
+    assert result.widened and not result.sufficient and result.support == "insufficient"
     assert set(result.incident_services) == {"gateway", "inventory", "order", "notification", "payment"}
 
 
@@ -93,3 +93,19 @@ def test_postgres_backend_matches_the_memory_backend():
             connection.execute("DELETE FROM knowledge_embeddings WHERE model = 'test-fake'")
             connection.execute("DELETE FROM event_embeddings WHERE model = 'test-fake'")
             connection.commit()
+
+
+def test_support_level_follows_the_uncertainty_zone():
+    zone = (0.456, 0.531)
+    assert support_level(0.40, zone) == "insufficient"
+    assert support_level(0.456, zone) == "possible"   # the lower bound is inside the zone
+    assert support_level(0.50, zone) == "possible"
+    assert support_level(0.531, zone) == "likely"     # the upper bound already counts as likely
+    assert support_level(None, zone) == "insufficient"
+
+
+def test_result_reports_the_support_of_the_best_incident(search):
+    likely = retrieve_knowledge(search, FakeGraph(), "Checkout fails", service="gateway", cause=CAUSE, zone=(0.0, 0.0))
+    possible = retrieve_knowledge(search, FakeGraph(), "Checkout fails", service="gateway", cause=CAUSE, zone=(0.0, 2.0))
+    assert likely.support == "likely" and likely.sufficient and not likely.widened
+    assert possible.support == "possible" and possible.sufficient and not possible.widened

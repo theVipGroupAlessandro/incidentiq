@@ -1,30 +1,485 @@
 [
-  {"id": "Q01", "type": "failure", "service": "payment", "question": "Payment cannot get a database connection and requests are waiting", "relevant": ["INC-001", "INC-013", "ADR-001"]},
-  {"id": "Q02", "type": "failure", "service": "order", "question": "The order service has run out of database connections", "relevant": ["INC-005", "INC-017", "ADR-001"]},
-  {"id": "Q03", "type": "failure", "service": "inventory", "question": "Inventory requests fail because the connection pool is full", "relevant": ["INC-009", "ADR-001"]},
-  {"id": "Q04", "type": "failure", "service": "payment", "question": "Calls from payment to the payment provider type: timing out", "relevant": ["INC-002", "INC-014", "ADR-002"]},
-  {"id": "Q05", "type": "failure", "service": "notification", "question": "Emails are not sent because the SMTP server does not answer in time", "relevant": ["INC-006", "INC-018", "ADR-002"]},
-  {"id": "Q06", "type": "failure", "service": "inventory", "question": "The warehouse API is slow and inventory requests time out", "relevant": ["INC-010", "ADR-002"]},
-  {"id": "Q07", "type": "failure", "service": "order", "question": "Order keeps crashing with OutOfMemoryError", "relevant": ["INC-003", "INC-019", "ADR-005"]},
-  {"id": "Q08", "type": "failure", "service": "notification", "question": "The notification container is OOMKilled again and again", "relevant": ["INC-007", "ADR-005"]},
-  {"id": "Q09", "type": "failure", "service": "gateway", "question": "The gateway runs out of heap memory", "relevant": ["INC-011", "ADR-005"]},
-  {"id": "Q10", "type": "failure", "service": "inventory", "question": "Inventory memory usage keeps growing until the service restarts", "relevant": ["INC-015", "ADR-005"]},
-  {"id": "Q11", "type": "failure", "service": "payment", "question": "The payment provider answers 401 Unauthorized", "relevant": ["INC-004", "ADR-004"]},
-  {"id": "Q12", "type": "failure", "service": "gateway", "question": "The gateway cannot authenticate against the auth server", "relevant": ["INC-008", "ADR-004"]},
-  {"id": "Q13", "type": "failure", "service": "notification", "question": "Notification gets authentication errors from the mail server", "relevant": ["INC-012", "ADR-004"]},
-  {"id": "Q14", "type": "failure", "service": "inventory", "question": "Inventory tokens for the warehouse API are rejected as expired", "relevant": ["INC-016", "ADR-004"]},
-  {"id": "Q15", "type": "failure", "service": "order", "question": "Order cannot call the tax API: invalid client credentials", "relevant": ["INC-020", "ADR-004"]},
-  {"id": "Q16", "type": "failure", "service": "order", "question": "Requests from order to the tax API are timing out", "relevant": ["ADR-002"]},
-  {"id": "Q17", "type": "symptom", "service": "order", "question": "Order reports timeouts and 502 errors when calling payment", "relevant": ["INC-001", "INC-002", "INC-004", "INC-013", "INC-014"]},
-  {"id": "Q18", "type": "symptom", "service": "order", "question": "Order and the gateway see errors when calling inventory", "relevant": ["INC-009", "INC-010", "INC-015", "INC-016"]},
-  {"id": "Q19", "type": "symptom", "service": "payment", "question": "Payment times out when sending receipts through notification", "relevant": ["INC-018", "ADR-002"]},{"id": "Q20", "type": "trigger", "service": null, "question": "A marketing campaign traffic spike used up all the database connections", "relevant": ["INC-001", "ADR-001"]},
-  {"id": "Q21", "type": "trigger", "service": null, "question": "Connections were not returned to the pool after a new release", "relevant": ["INC-009", "ADR-001"]},
-  {"id": "Q22", "type": "trigger", "service": null, "question": "A nightly batch job competed with live traffic for database connections", "relevant": ["INC-013", "ADR-001"]},
-  {"id": "Q23", "type": "trigger", "service": null, "question": "DNS lookups for an external provider failed now and then", "relevant": ["INC-014", "ADR-002"]},
-  {"id": "Q24", "type": "trigger", "service": null, "question": "An expired TLS certificate broke authentication", "relevant": ["INC-008", "ADR-004"]},
-  {"id": "Q25", "type": "trigger", "service": null, "question": "Clock drift on the hosts made valid tokens look expired", "relevant": ["INC-016", "ADR-004"]},
-  {"id": "Q26", "type": "trigger", "service": null, "question": "Large file attachments were loaded fully into memory", "relevant": ["INC-019", "ADR-005"]},{"id": "Q27", "type": "rule", "service": null, "question": "What timeout and retry policy applies to external API calls?", "relevant": ["ADR-002"]},
-  {"id": "Q28", "type": "rule", "service": "order", "question": "How much memory should the order service be given?", "relevant": ["ADR-005"]},
-  {"id": "Q29", "type": "none", "service": "order", "question": "The disk is full on the order database server", "relevant": []},
-  {"id": "Q30", "type": "none", "service": null, "question": "Kafka consumer lag keeps growing on the shipping service", "relevant": []}
+  {
+    "id": "Q01",
+    "type": "failure",
+    "service": "payment",
+    "question": "Payment cannot get a database connection and requests are waiting",
+    "relevant": [
+      "INC-001",
+      "INC-013",
+      "ADR-001"
+    ]
+  },
+  {
+    "id": "Q02",
+    "type": "failure",
+    "service": "order",
+    "question": "The order service has run out of database connections",
+    "relevant": [
+      "INC-005",
+      "INC-017",
+      "ADR-001"
+    ]
+  },
+  {
+    "id": "Q03",
+    "type": "failure",
+    "service": "inventory",
+    "question": "Inventory requests fail because the connection pool is full",
+    "relevant": [
+      "INC-009",
+      "ADR-001"
+    ]
+  },
+  {
+    "id": "Q04",
+    "type": "failure",
+    "service": "payment",
+    "question": "Calls from payment to the payment provider are timing out",
+    "relevant": [
+      "INC-002",
+      "INC-014",
+      "ADR-002"
+    ]
+  },
+  {
+    "id": "Q05",
+    "type": "failure",
+    "service": "notification",
+    "question": "Emails are not sent because the SMTP server does not answer in time",
+    "relevant": [
+      "INC-006",
+      "INC-018",
+      "ADR-002"
+    ]
+  },
+  {
+    "id": "Q06",
+    "type": "failure",
+    "service": "inventory",
+    "question": "The warehouse API is slow and inventory requests time out",
+    "relevant": [
+      "INC-010",
+      "ADR-002"
+    ]
+  },
+  {
+    "id": "Q07",
+    "type": "failure",
+    "service": "order",
+    "question": "Order keeps crashing with OutOfMemoryError",
+    "relevant": [
+      "INC-003",
+      "INC-019",
+      "ADR-005"
+    ]
+  },
+  {
+    "id": "Q08",
+    "type": "failure",
+    "service": "notification",
+    "question": "The notification container is OOMKilled again and again",
+    "relevant": [
+      "INC-007",
+      "ADR-005"
+    ]
+  },
+  {
+    "id": "Q09",
+    "type": "failure",
+    "service": "gateway",
+    "question": "The gateway runs out of heap memory",
+    "relevant": [
+      "INC-011",
+      "ADR-005"
+    ]
+  },
+  {
+    "id": "Q10",
+    "type": "failure",
+    "service": "inventory",
+    "question": "Inventory memory usage keeps growing until the service restarts",
+    "relevant": [
+      "INC-015",
+      "ADR-005"
+    ]
+  },
+  {
+    "id": "Q11",
+    "type": "failure",
+    "service": "payment",
+    "question": "The payment provider answers 401 Unauthorized",
+    "relevant": [
+      "INC-004",
+      "ADR-004"
+    ]
+  },
+  {
+    "id": "Q12",
+    "type": "failure",
+    "service": "gateway",
+    "question": "The gateway cannot authenticate against the auth server",
+    "relevant": [
+      "INC-008",
+      "ADR-004"
+    ]
+  },
+  {
+    "id": "Q13",
+    "type": "failure",
+    "service": "notification",
+    "question": "Notification gets authentication errors from the mail server",
+    "relevant": [
+      "INC-012",
+      "ADR-004"
+    ]
+  },
+  {
+    "id": "Q14",
+    "type": "failure",
+    "service": "inventory",
+    "question": "Inventory tokens for the warehouse API are rejected as expired",
+    "relevant": [
+      "INC-016",
+      "ADR-004"
+    ]
+  },
+  {
+    "id": "Q15",
+    "type": "failure",
+    "service": "order",
+    "question": "Order cannot call the tax API: invalid client credentials",
+    "relevant": [
+      "INC-020",
+      "ADR-004"
+    ]
+  },
+  {
+    "id": "Q16",
+    "type": "failure",
+    "service": "order",
+    "question": "Requests from order to the tax API are timing out",
+    "relevant": [
+      "ADR-002"
+    ]
+  },
+  {
+    "id": "Q17",
+    "type": "symptom",
+    "service": "order",
+    "question": "Order reports timeouts and 502 errors when calling payment",
+    "relevant": [
+      "INC-001",
+      "INC-002",
+      "INC-004",
+      "INC-013",
+      "INC-014"
+    ]
+  },
+  {
+    "id": "Q18",
+    "type": "symptom",
+    "service": "order",
+    "question": "Order and the gateway see errors when calling inventory",
+    "relevant": [
+      "INC-009",
+      "INC-010",
+      "INC-015",
+      "INC-016"
+    ]
+  },
+  {
+    "id": "Q19",
+    "type": "symptom",
+    "service": "payment",
+    "question": "Payment times out when sending receipts through notification",
+    "relevant": [
+      "INC-018",
+      "ADR-002"
+    ]
+  },
+  {
+    "id": "Q20",
+    "type": "trigger",
+    "service": "payment",
+    "question": "A marketing campaign traffic spike used up all the database connections",
+    "relevant": [
+      "INC-001",
+      "ADR-001"
+    ]
+  },
+  {
+    "id": "Q21",
+    "type": "trigger",
+    "service": "inventory",
+    "question": "Connections were not returned to the pool after a new release",
+    "relevant": [
+      "INC-009",
+      "ADR-001"
+    ]
+  },
+  {
+    "id": "Q22",
+    "type": "trigger",
+    "service": "payment",
+    "question": "A nightly batch job competed with live traffic for database connections",
+    "relevant": [
+      "INC-013",
+      "ADR-001"
+    ]
+  },
+  {
+    "id": "Q23",
+    "type": "trigger",
+    "service": "payment",
+    "question": "DNS lookups for an external provider failed now and then",
+    "relevant": [
+      "INC-014",
+      "ADR-002"
+    ]
+  },
+  {
+    "id": "Q24",
+    "type": "trigger",
+    "service": "gateway",
+    "question": "An expired TLS certificate broke authentication",
+    "relevant": [
+      "INC-008",
+      "ADR-004"
+    ]
+  },
+  {
+    "id": "Q25",
+    "type": "trigger",
+    "service": "inventory",
+    "question": "Clock drift on the hosts made valid tokens look expired",
+    "relevant": [
+      "INC-016",
+      "ADR-004"
+    ]
+  },
+  {
+    "id": "Q26",
+    "type": "trigger",
+    "service": "order",
+    "question": "Large file attachments were loaded fully into memory",
+    "relevant": [
+      "INC-019",
+      "ADR-005"
+    ]
+  },
+  {
+    "id": "Q27",
+    "type": "rule",
+    "service": "payment",
+    "question": "What timeout and retry policy applies to external API calls?",
+    "relevant": [
+      "ADR-002"
+    ]
+  },
+  {
+    "id": "Q28",
+    "type": "rule",
+    "service": "order",
+    "question": "How much memory should the order service be given?",
+    "relevant": [
+      "ADR-005"
+    ]
+  },
+  {
+    "id": "Q29",
+    "type": "none",
+    "service": "order",
+    "question": "The disk is full on the order database server",
+    "relevant": []
+  },
+  {
+    "id": "Q30",
+    "type": "none",
+    "service": "order",
+    "question": "Kafka consumer lag keeps growing on the order service",
+    "relevant": []
+  },
+  {
+    "id": "Q31",
+    "type": "none",
+    "service": "gateway",
+    "question": "The new product page returns 404 after the frontend deploy",
+    "relevant": []
+  },
+  {
+    "id": "Q32",
+    "type": "none",
+    "service": "notification",
+    "question": "The order confirmation email shows the wrong company logo",
+    "relevant": []
+  },
+  {
+    "id": "Q33",
+    "type": "none",
+    "service": "order",
+    "question": "Order totals show the wrong currency for customers in Switzerland",
+    "relevant": []
+  },
+  {
+    "id": "Q34",
+    "type": "none",
+    "service": "payment",
+    "question": "Payment crashes at startup because a configuration file is missing",
+    "relevant": []
+  },
+  {
+    "id": "Q35",
+    "type": "none",
+    "service": "inventory",
+    "question": "Product search results are not sorted by price",
+    "relevant": []
+  },
+  {
+    "id": "Q36",
+    "type": "none",
+    "service": "gateway",
+    "question": "Gateway CPU is at 100% after enabling request logging",
+    "relevant": []
+  },
+  {
+    "id": "Q37",
+    "type": "none",
+    "service": "gateway",
+    "question": "Users are logged out every few minutes because the session cookie is lost",
+    "relevant": []
+  },
+  {
+    "id": "Q38",
+    "type": "none",
+    "service": "order",
+    "question": "Two transactions deadlock on the orders table",
+    "relevant": []
+  },
+  {
+    "id": "Q39",
+    "type": "none",
+    "service": "payment",
+    "question": "Payment provider webhooks arrive out of order",
+    "relevant": []
+  },
+  {
+    "id": "Q40",
+    "type": "none",
+    "service": "notification",
+    "question": "Notification emails land in the spam folder for Gmail users",
+    "relevant": []
+  },
+  {
+    "id": "Q41",
+    "type": "none",
+    "service": "inventory",
+    "question": "The warehouse dashboard shows yesterday's date in the header",
+    "relevant": []
+  },
+  {
+    "id": "Q42",
+    "type": "none",
+    "service": "order",
+    "question": "Customers cannot apply two discount coupons to the same order",
+    "relevant": []
+  },
+  {
+    "id": "Q43",
+    "type": "none",
+    "service": "payment",
+    "question": "Refunds take seven days to appear on the customer's bank statement",
+    "relevant": []
+  },
+  {
+    "id": "Q44",
+    "type": "none",
+    "service": "notification",
+    "question": "SMS notifications are not sent to customers in Italy",
+    "relevant": []
+  },
+  {
+    "id": "Q45",
+    "type": "none",
+    "service": "gateway",
+    "question": "The API documentation page is missing the new endpoints",
+    "relevant": []
+  },
+  {
+    "id": "Q46",
+    "type": "none",
+    "service": "order",
+    "question": "Order numbers are not shown in the customer's order history page",
+    "relevant": []
+  },
+  {
+    "id": "Q47",
+    "type": "none",
+    "service": "inventory",
+    "question": "Product images are missing on the catalog page",
+    "relevant": []
+  },
+  {
+    "id": "Q48",
+    "type": "none",
+    "service": "payment",
+    "question": "Invoices still show the company's old address",
+    "relevant": []
+  },
+  {
+    "id": "Q49",
+    "type": "none",
+    "service": "payment",
+    "question": "Customers see 'Card declined by issuer: insufficient funds' at checkout",
+    "relevant": []
+  },
+  {
+    "id": "Q50",
+    "type": "none",
+    "service": "inventory",
+    "question": "'SKU not found' errors appear when customers open old product links",
+    "relevant": []
+  },
+  {
+    "id": "Q51",
+    "type": "none",
+    "service": "gateway",
+    "question": "Clients get 'Malformed JSON in request body' errors",
+    "relevant": []
+  },
+  {
+    "id": "Q52",
+    "type": "none",
+    "service": "notification",
+    "question": "Order emails bounce because the customer's mailbox is full",
+    "relevant": []
+  },
+  {
+    "id": "Q53",
+    "type": "none",
+    "service": "order",
+    "question": "Valid-looking coupon codes are rejected at checkout",
+    "relevant": []
+  },
+  {
+    "id": "Q54",
+    "type": "none",
+    "service": "inventory",
+    "question": "Inventory returns HTTP 400 when a product ID contains a dash",
+    "relevant": []
+  },
+  {
+    "id": "Q55",
+    "type": "none",
+    "service": "gateway",
+    "question": "Requests larger than 1 MB are rejected with 413 Payload Too Large",
+    "relevant": []
+  },
+  {
+    "id": "Q56",
+    "type": "none",
+    "service": "notification",
+    "question": "Notification emails contain broken links to the order tracking page",
+    "relevant": []
+  }
 ]

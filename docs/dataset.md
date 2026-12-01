@@ -26,6 +26,7 @@ SCN-05 is an unknown-cause case: its failure type has no historical incident.
   3 s external timeout and circuit breaker after 5 failures (ADR-002).
 - ADR-003 is superseded by ADR-005 on purpose, to test that only accepted ADRs are used.
 - Noise logs are isolated business errors; some resemble real failures (e.g. slow query) as distractors.
+- An ADR is relevant when it is accepted and the symptom or the cause in the question can be logically traced to its rule (e.g. a timeout towards an external API → ADR-002, even if the root cause was DNS).
 
 ## Labelling criteria (evaluation/queries.json)
 - failure queries: incidents with the same root service and the same failure type.

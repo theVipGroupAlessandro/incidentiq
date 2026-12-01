@@ -6,7 +6,8 @@ The graph decides WHERE to look, semantic search decides WHAT is similar:
   - ADRs: only accepted ones that the graph links (AFFECTS) to the candidate service(s);
   - ranking: semantic similarity with the chosen embedding model (MiniLM by default),
     best 3 incidents + best 2 ADRs, so incidents cannot crowd out the rules;
-  - a relevance threshold: if no incident reaches it, the evidence is flagged as insufficient.
+  - an uncertainty zone on the best incident score (see ZONES): below it the evidence is insufficient
+    (unknown cause), inside it the best incident is a possible explanation, at or above it a likely one.
 
 Two interchangeable search backends: PostgresKnowledge (pgvector, the real system) and
 MemoryKnowledge (in-memory index, for the benchmark and the tests).
@@ -17,9 +18,21 @@ from app.embeddings import MODELS, SemanticIndex, load_encoder
 from app.index_embeddings import to_pgvector
 
 DEFAULT_MODEL = "minilm"
-# Provisional thresholds from the vector-only benchmark (lowest best-score of an answerable query
-# vs highest best-score of a no-evidence query). Scales differ per model: never share a threshold.
-THRESHOLDS = {"minilm": 0.46, "bge-small": 0.65}
+# Uncertainty zone per model, from the retrieval benchmark on the 56 development queries (01/12/2026):
+# (mean of answerable queries - 2 SD, mean of no-evidence queries + 2 SD) of the best score.
+# Scales differ per model: never share a zone. Recompute when queries or models change.
+ZONES = {"minilm": (0.456, 0.531), "bge-small": (0.662, 0.734)}
+
+# Support of the best incident for the candidate explanation
+LIKELY, POSSIBLE, INSUFFICIENT = "likely", "possible", "insufficient"
+
+
+def support_level(best_score, zone):
+    """likely / possible / insufficient for the best incident score (None = no incident at all)."""
+    lower, upper = zone
+    if best_score is None or best_score < lower:
+        return INSUFFICIENT
+    return LIKELY if best_score >= upper else POSSIBLE
 
 
 @dataclass
@@ -29,7 +42,12 @@ class KnowledgeResult:
     incidents: list = field(default_factory=list)   # [(doc, score)], best first
     adrs: list = field(default_factory=list)        # [(doc, score)], best first
     widened: bool = False                            # True if the search had to look beyond the cause's service
-    sufficient: bool = False                         # at least one incident above the threshold
+    support: str = INSUFFICIENT                      # likely / possible / insufficient (best incident vs the zone)
+
+    @property
+    def sufficient(self):
+        """insufficient_evidence is the negation: False only when no incident reaches the zone."""
+        return self.support != INSUFFICIENT
 
 
 def query_text(question, cause, mode):
@@ -48,6 +66,13 @@ class MemoryKnowledge:
     def __init__(self, documents, model_key=DEFAULT_MODEL, encode=None):
         prefix = MODELS[model_key]["query_prefix"] if model_key in MODELS else ""
         self.index = SemanticIndex(documents, encode or load_encoder(model_key), model_key, prefix)
+
+    @classmethod
+    def from_index(cls, index):
+        """Wrap an index that is already built (SemanticIndex or BM25Index): used by the benchmark."""
+        knowledge = cls.__new__(cls)
+        knowledge.index = index
+        return knowledge
 
     def search(self, text, kind, top_k, root_services=None, evidence_ids=None):
         def allowed(doc):
@@ -92,7 +117,7 @@ def best_per_evidence(results, k):
 
 
 def retrieve_knowledge(search, graph, question, service=None, cause=None, query_mode="both",
-                       threshold=THRESHOLDS[DEFAULT_MODEL], k_incidents=3, k_adrs=2):
+                       zone=ZONES[DEFAULT_MODEL], k_incidents=3, k_adrs=2):
     """Incidents and accepted ADRs for one investigation.
 
     search: MemoryKnowledge or PostgresKnowledge.
@@ -113,7 +138,10 @@ def retrieve_knowledge(search, graph, question, service=None, cause=None, query_
         return best_per_evidence(search.search(text, "incident", 20, root_services=services), k_incidents)
 
     incidents = find_incidents(incident_services)
-    if cause and graph_services and not any(score >= threshold for _, score in incidents):
+    def best(found):
+        return max((score for _, score in found), default=None)
+
+    if cause and graph_services and support_level(best(incidents), zone) == INSUFFICIENT:
         # Nothing similar on the cause's service: look at the other candidate services before giving up.
         incident_services, widened = graph_services | {cause["service"]}, True
         incidents = find_incidents(incident_services)
@@ -129,5 +157,5 @@ def retrieve_knowledge(search, graph, question, service=None, cause=None, query_
         incidents=incidents,
         adrs=adrs,
         widened=widened,
-        sufficient=any(score >= threshold for _, score in incidents),
+        support=support_level(best(incidents), zone),
     )
