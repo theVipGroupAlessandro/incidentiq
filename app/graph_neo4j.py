@@ -109,6 +109,7 @@ def accepted_adrs_neo4j(driver, service):
         parameters_={"name": service})
     return [record["id"] for record in records]
 
+
 def accepted_adrs_for_services_neo4j(driver, services=None):
     """Accepted ADRs linked (AFFECTS) to any of `services`; every accepted ADR when services is None."""
     records, _, _ = driver.execute_query(
@@ -125,6 +126,10 @@ class Neo4jGraph:
     def __init__(self, driver, max_hops=3):
         self.driver, self.max_hops = driver, max_hops
 
+    def services(self):
+        records, _, _ = self.driver.execute_query("MATCH (s:Service) RETURN s.name AS name ORDER BY name")
+        return [record["name"] for record in records]
+
     def upstream(self, service):
         return upstream_callers_neo4j(self.driver, service, self.max_hops)
 
@@ -133,7 +138,8 @@ class Neo4jGraph:
 
     def accepted_adrs(self, services=None):
         return accepted_adrs_for_services_neo4j(self.driver, services)
-    
+
+
 def main():
     with neo4j_driver() as driver:
         seed(driver)

@@ -54,3 +54,8 @@ def test_unknown_service_is_rejected():
             return [{"n": 0}], None, None
     with pytest.raises(ValueError):
         graph_neo4j.downstream_callees_neo4j(EmptyDriver(), "shipping")
+
+
+def test_graph_lists_its_services():
+    driver = FakeDriver(records=[{"name": "gateway"}, {"name": "order"}])
+    assert graph_neo4j.Neo4jGraph(driver).services() == ["gateway", "order"]
