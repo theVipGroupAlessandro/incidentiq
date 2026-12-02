@@ -5,22 +5,30 @@ Latency: one search including query encoding, after a warm-up query; model loadi
 
 | Method | Mode | Recall@5 | failure | rule | symptom | trigger | p50 ms | p95 ms |
 |---|---|---|---|---|---|---|---|---|
-| bge-small | by_type | 0.968 | 1.000 | 1.000 | 0.700 | 1.000 | 71.22 | 133.66 |
-| bge-small | by_type+graph | 0.968 | 1.000 | 1.000 | 0.700 | 1.000 | 182.35 | 258.55 |
-| bge-small | global | 0.786 | 0.729 | 1.000 | 0.617 | 0.929 | 31.65 | 57.47 |
-| bge-small | global+graph | 0.798 | 0.750 | 1.000 | 0.617 | 0.929 | 137.08 | 195.73 |
-| bge-small-noprefix | by_type | 0.950 | 0.969 | 1.000 | 0.700 | 1.000 | 46.17 | 85.44 |
-| bge-small-noprefix | by_type+graph | 0.968 | 1.000 | 1.000 | 0.700 | 1.000 | 181.83 | 225.34 |
-| bge-small-noprefix | global | 0.751 | 0.667 | 1.000 | 0.617 | 0.929 | 29.66 | 49.96 |
-| bge-small-noprefix | global+graph | 0.763 | 0.688 | 1.000 | 0.617 | 0.929 | 149.65 | 208.61 |
-| bm25 | by_type | 0.929 | 0.917 | 1.000 | 0.783 | 1.000 | 0.12 | 0.15 |
-| bm25 | by_type+graph | 0.929 | 0.917 | 1.000 | 0.783 | 1.000 | 97.73 | 137.55 |
-| bm25 | global | 0.910 | 0.854 | 1.000 | 0.933 | 1.000 | 0.07 | 0.10 |
-| bm25 | global+graph | 0.933 | 0.896 | 1.000 | 0.933 | 1.000 | 97.59 | 179.21 |
-| minilm | by_type | 0.950 | 0.969 | 1.000 | 0.700 | 1.000 | 28.49 | 52.99 |
-| minilm | by_type+graph | 0.968 | 1.000 | 1.000 | 0.700 | 1.000 | 133.50 | 176.91 |
-| minilm | global | 0.838 | 0.760 | 1.000 | 0.767 | 1.000 | 17.52 | 26.46 |
-| minilm | global+graph | 0.850 | 0.781 | 1.000 | 0.767 | 1.000 | 113.86 | 156.11 |
+| bge-small | by_type | 0.968 | 1.000 | 1.000 | 0.700 | 1.000 | 34.22 | 39.90 |
+| bge-small | by_type+graph | 0.968 | 1.000 | 1.000 | 0.700 | 1.000 | 123.65 | 230.81 |
+| bge-small | global | 0.786 | 0.729 | 1.000 | 0.617 | 0.929 | 14.57 | 19.45 |
+| bge-small | global+graph | 0.798 | 0.750 | 1.000 | 0.617 | 0.929 | 111.13 | 214.77 |
+| bge-small-noprefix | by_type | 0.950 | 0.969 | 1.000 | 0.700 | 1.000 | 87.10 | 123.89 |
+| bge-small-noprefix | by_type+graph | 0.968 | 1.000 | 1.000 | 0.700 | 1.000 | 186.77 | 217.84 |
+| bge-small-noprefix | global | 0.751 | 0.667 | 1.000 | 0.617 | 0.929 | 45.85 | 56.08 |
+| bge-small-noprefix | global+graph | 0.763 | 0.688 | 1.000 | 0.617 | 0.929 | 144.50 | 309.26 |
+| bm25 | by_type | 0.929 | 0.917 | 1.000 | 0.783 | 1.000 | 0.06 | 0.11 |
+| bm25 | by_type+graph | 0.929 | 0.917 | 1.000 | 0.783 | 1.000 | 98.02 | 129.31 |
+| bm25 | global | 0.910 | 0.854 | 1.000 | 0.933 | 1.000 | 0.04 | 0.04 |
+| bm25 | global+graph | 0.933 | 0.896 | 1.000 | 0.933 | 1.000 | 99.19 | 241.41 |
+| hybrid-bge-small | by_type | 0.920 | 0.917 | 1.000 | 0.700 | 1.000 | 124.87 | 130.57 |
+| hybrid-bge-small | by_type+graph | 0.938 | 0.948 | 1.000 | 0.700 | 1.000 | 224.75 | 286.57 |
+| hybrid-bge-small | global | 0.861 | 0.812 | 1.000 | 0.700 | 1.000 | 62.09 | 67.32 |
+| hybrid-bge-small | global+graph | 0.873 | 0.833 | 1.000 | 0.700 | 1.000 | 160.55 | 224.35 |
+| hybrid-minilm | by_type | 0.929 | 0.917 | 1.000 | 0.783 | 1.000 | 47.55 | 57.38 |
+| hybrid-minilm | by_type+graph | 0.929 | 0.917 | 1.000 | 0.783 | 1.000 | 144.55 | 175.60 |
+| hybrid-minilm | global | 0.868 | 0.812 | 1.000 | 0.767 | 1.000 | 25.17 | 34.03 |
+| hybrid-minilm | global+graph | 0.880 | 0.833 | 1.000 | 0.767 | 1.000 | 130.93 | 312.70 |
+| minilm | by_type | 0.950 | 0.969 | 1.000 | 0.700 | 1.000 | 47.63 | 61.88 |
+| minilm | by_type+graph | 0.968 | 1.000 | 1.000 | 0.700 | 1.000 | 142.05 | 192.02 |
+| minilm | global | 0.838 | 0.760 | 1.000 | 0.767 | 1.000 | 24.04 | 32.65 |
+| minilm | global+graph | 0.850 | 0.781 | 1.000 | 0.767 | 1.000 | 121.15 | 217.76 |
 
 ## Paired comparison against the best (bge-small, by_type)
 
@@ -39,6 +47,14 @@ Mean difference in Recall@5 (best minus other) with a 95% paired bootstrap inter
 | bm25 (by_type+graph) | +0.039 | [-0.009, +0.101] |
 | bm25 (global) | +0.058 | [-0.013, +0.131] |
 | bm25 (global+graph) | +0.035 | [-0.032, +0.106] |
+| hybrid-bge-small (by_type) | +0.048 | [+0.000, +0.107] |
+| hybrid-bge-small (by_type+graph) | +0.030 | [+0.000, +0.077] |
+| hybrid-bge-small (global) | +0.107 | [+0.024, +0.196] |
+| hybrid-bge-small (global+graph) | +0.095 | [+0.012, +0.185] |
+| hybrid-minilm (by_type) | +0.039 | [-0.009, +0.101] |
+| hybrid-minilm (by_type+graph) | +0.039 | [-0.009, +0.101] |
+| hybrid-minilm (global) | +0.100 | [+0.014, +0.189] |
+| hybrid-minilm (global+graph) | +0.088 | [+0.005, +0.177] |
 | minilm (by_type) | +0.018 | [+0.000, +0.054] |
 | minilm (by_type+graph) | +0.000 | [+0.000, +0.000] |
 | minilm (global) | +0.130 | [+0.038, +0.225] |
@@ -56,12 +72,16 @@ Mean difference in Recall@5 (with graph minus without) with a 95% paired bootstr
 | bge-small-noprefix | by_type | 0.950 | 0.968 | +0.018 | [+0.000, +0.054] |
 | bm25 | global | 0.910 | 0.933 | +0.024 | [+0.000, +0.060] |
 | bm25 | by_type | 0.929 | 0.929 | +0.000 | [+0.000, +0.000] |
+| hybrid-bge-small | global | 0.861 | 0.873 | +0.012 | [+0.000, +0.036] |
+| hybrid-bge-small | by_type | 0.920 | 0.938 | +0.018 | [+0.000, +0.054] |
+| hybrid-minilm | global | 0.868 | 0.880 | +0.012 | [+0.000, +0.036] |
+| hybrid-minilm | by_type | 0.929 | 0.929 | +0.000 | [+0.000, +0.000] |
 | minilm | global | 0.838 | 0.850 | +0.012 | [+0.000, +0.036] |
 | minilm | by_type | 0.950 | 0.968 | +0.018 | [+0.000, +0.054] |
 
 ## Scores for choosing a relevance threshold
 
-Best score of each query, separately for answerable and no-evidence queries. Scores are on different scales per method and must not be compared across methods.
+Best score of each query, separately for answerable and no-evidence queries. Scores are on different scales per method and must not be compared across methods. Hybrid methods are left out: their fused score only ranks documents.
 
 Extremes: lowest best-score of an answerable query vs highest best-score of a no-evidence query (if the second is higher, no threshold separates the two groups without errors).
 

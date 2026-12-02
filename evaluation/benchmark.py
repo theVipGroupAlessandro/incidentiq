@@ -19,6 +19,7 @@ import numpy as np
 
 from app.corpus import load_corpus
 from app.embeddings import build_index, top_evidence
+from app.hybrid import HybridIndex
 from app.keyword import BM25Index
 from app.knowledge import MemoryKnowledge, retrieve_knowledge
 
@@ -34,7 +35,13 @@ METHODS = {
     "bge-small": lambda documents: build_index(documents, "bge-small", use_query_prefix=True),
     "bge-small-noprefix": lambda documents: build_index(documents, "bge-small", use_query_prefix=False),
     "minilm": lambda documents: build_index(documents, "minilm"),
+    # keyword + embedding, fused by rank (Reciprocal Rank Fusion): the "hybrid approach" of the brief
+    "hybrid-minilm": lambda documents: HybridIndex(BM25Index(documents), build_index(documents, "minilm")),
+    "hybrid-bge-small": lambda documents: HybridIndex(BM25Index(documents),
+                                                      build_index(documents, "bge-small", use_query_prefix=True)),
 }
+# Fused scores only rank documents (see app/hybrid.py): no relevance zone is computed for them.
+RANK_ONLY_METHODS = {"hybrid-minilm", "hybrid-bge-small"}
 
 # How the top-5 evidence list is built:
 #   global  = best 5 distinct evidence ids overall
@@ -232,11 +239,14 @@ def write_report(rows, summary, path):
     n_none = len(rows) // len(summary) - n_answerable
     lines += ["", "## Scores for choosing a relevance threshold", "",
               "Best score of each query, separately for answerable and no-evidence queries. "
-              "Scores are on different scales per method and must not be compared across methods.", "",
+              "Scores are on different scales per method and must not be compared across methods. "
+              "Hybrid methods are left out: their fused score only ranks documents.", "",
               "Extremes: lowest best-score of an answerable query vs highest best-score of a no-evidence query "
               "(if the second is higher, no threshold separates the two groups without errors).", "",
               "| Method | Mode | Min (answerable) | Max (no evidence) |", "|---|---|---|---|"]
     for (method, mode), s in summary.items():
+        if method in RANK_ONLY_METHODS:
+            continue
         lines.append(f"| {method} | {mode} | {s['answerable_top_score_min']:.3f} | {s['none_top_score_max']:.3f} |")
     lines += ["", f"Means (± standard deviation) and the threshold halfway between them, with its errors: "
               f"no-evidence queries at or above it (out of {n_none}) and answerable queries below it "
@@ -245,7 +255,7 @@ def write_report(rows, summary, path):
               "No evidence above | Answerable below |", "|---|---|---|---|---|---|---|"]
     for (method, mode), s in summary.items():
         t = s["threshold"]
-        if t:
+        if t and method not in RANK_ONLY_METHODS:
             lines.append(f"| {method} | {mode} | {t['mean_answerable']:.3f} ± {t['sd_answerable']:.3f} | "
                          f"{t['mean_none']:.3f} ± {t['sd_none']:.3f} | {t['threshold']:.3f} | "
                          f"{t['false_known']} | {t['false_unknown']} |")
@@ -256,7 +266,7 @@ def write_report(rows, summary, path):
               "No evidence possible | No evidence above (wrong) |", "|---|---|---|---|---|---|---|---|"]
     for (method, mode), s in summary.items():
         z = s["zone"]
-        if z:
+        if z and method not in RANK_ONLY_METHODS:
             lines.append(f"| {method} | {mode} | {z['lower']:.3f} | {z['upper']:.3f} | {z['answerable_below']} | "
                          f"{z['answerable_possible']} | {z['none_possible']} | {z['none_above']} |")
 
