@@ -1,0 +1,4 @@
+# Only what the ingestion container needs (no embedding models): see infra/Dockerfile.ingest
+fastapi==0.163.2
+uvicorn==0.55.0
+psycopg[binary]==3.3.9

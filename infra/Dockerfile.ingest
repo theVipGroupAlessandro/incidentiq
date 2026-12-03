@@ -1,0 +1,8 @@
+# Ingestion endpoint (app/ingest_api.py): receives logs from the OpenTelemetry Collector, stores them in PostgreSQL.
+# Built by docker compose from the repository root (context: ..). Small image: no embedding models.
+FROM python:3.12.7-slim
+WORKDIR /srv
+COPY requirements-ingest.txt .
+RUN pip install --no-cache-dir -r requirements-ingest.txt
+COPY app/ app/
+CMD ["uvicorn", "app.ingest_api:app", "--host", "0.0.0.0", "--port", "8000"]
