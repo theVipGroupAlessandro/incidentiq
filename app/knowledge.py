@@ -21,7 +21,7 @@ DEFAULT_MODEL = "minilm"
 # Uncertainty zone per model, from the retrieval benchmark on the 56 development queries (01/12/2026):
 # (mean of answerable queries - 2 SD, mean of no-evidence queries + 2 SD) of the best score.
 # Scales differ per model: never share a zone. Recompute when queries or models change.
-ZONES = {"minilm": (0.456, 0.531), "bge-small": (0.662, 0.734)}
+ZONES = {"minilm": (0.456, 0.531), "bge-small": (0.661, 0.733)}
 
 # Support of the best incident for the candidate explanation
 LIKELY, POSSIBLE, INSUFFICIENT = "likely", "possible", "insufficient"
@@ -42,7 +42,10 @@ class KnowledgeResult:
     incidents: list = field(default_factory=list)   # [(doc, score)], best first
     adrs: list = field(default_factory=list)        # [(doc, score)], best first
     widened: bool = False                            # True if the search had to look beyond the cause's service
-    support: str = INSUFFICIENT                      # likely / possible / insufficient (best incident vs the zone)
+    support: str = INSUFFICIENT                      # likely / possible / insufficient: best incident of the
+                                                     # cause's service vs the zone (widened incidents never count)
+    hint: tuple | None = None                        # (doc, score): best incident found only by widening, on another
+                                                     # service, that reaches the zone: a hint, not an explanation
 
     @property
     def sufficient(self):
@@ -137,14 +140,22 @@ def retrieve_knowledge(search, graph, question, service=None, cause=None, query_
     def find_incidents(services):
         return best_per_evidence(search.search(text, "incident", 20, root_services=services), k_incidents)
 
-    incidents = find_incidents(incident_services)
     def best(found):
         return max((score for _, score in found), default=None)
 
-    if cause and graph_services and support_level(best(incidents), zone) == INSUFFICIENT:
-        # Nothing similar on the cause's service: look at the other candidate services before giving up.
+    incidents = find_incidents(incident_services)
+    # Sufficiency is judged only on incidents of the cause's service (same rule as the evaluation labels):
+    # the same failure on another service is a hint for the engineer, not a known explanation.
+    support = support_level(best(incidents), zone)
+    hint = None
+
+    if cause and graph_services and support == INSUFFICIENT:
+        # Nothing similar on the cause's service: look at the other candidate services, as evidence only.
         incident_services, widened = graph_services | {cause["service"]}, True
         incidents = find_incidents(incident_services)
+        others = [(doc, score) for doc, score in incidents
+                  if doc["root_service"] != cause["service"] and support_level(score, zone) != INSUFFICIENT]
+        hint = others[0] if others else None
 
     # Accepted ADRs linked by the graph to the services involved (all accepted ADRs if no service is known).
     adr_services = (graph_services or set()) | ({cause["service"]} if cause else set())
@@ -157,5 +168,6 @@ def retrieve_knowledge(search, graph, question, service=None, cause=None, query_
         incidents=incidents,
         adrs=adrs,
         widened=widened,
-        support=support_level(best(incidents), zone),
+        support=support,
+        hint=hint,
     )

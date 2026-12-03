@@ -52,6 +52,87 @@ services:
       retries: 10
       start_period: 30s
     restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:0.40.18
+    environment:
+      # One request and one model at a time: the host is shared.
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: "10m"   # unload the model after 10 idle minutes
+    ports:
+      - "127.0.0.1:${OLLAMA_HOST_PORT}:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    # Leave CPU and memory for the other users of the server.
+    cpus: 4
+    mem_limit: 10g
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+      # --- Ingestion path: replay (laptop) -> OpenTelemetry Collector -> ingestion endpoint -> PostgreSQL ---
+  ingest:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.ingest
+    environment:
+      POSTGRES_HOST: postgres          # the service name: containers talk to each other inside compose
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.165.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    configs:
+      - source: otel-collector-config
+        target: /etc/otelcol/config.yaml
+    ports:
+      - "127.0.0.1:${OTEL_HOST_PORT}:4318"   # OTLP over HTTP, reached from the laptop through the SSH tunnel
+    depends_on:
+      ingest:
+        condition: service_healthy
+    restart: unless-stopped
 volumes:
   postgres-data:
   neo4j-data:
+  ollama-models:
+  
+configs:
+  otel-collector-config:
+    content: |
+      receivers:
+        otlp:
+          protocols:
+            http:
+              endpoint: 0.0.0.0:4318
+      processors:
+        batch:
+          timeout: 2s
+      exporters:
+        otlphttp/ingest:
+          endpoint: http://ingest:8000     # posts to http://ingest:8000/v1/logs
+          encoding: json                   # the endpoint reads OTLP/JSON
+          compression: none
+        debug:
+          verbosity: basic                 # one line per batch in the Collector's own log
+      service:
+        pipelines:
+          logs:
+            receivers: [otlp]
+            processors: [batch]
+            exporters: [otlphttp/ingest, debug

@@ -196,3 +196,12 @@ def test_postgres_log_similarity_matches_the_memory_one():
     from_memory = MemoryLogs(encode=fake_encode, model_key="test-fake").similarity(QUESTION, groups)
     assert from_db.keys() == from_memory.keys() and from_db
     assert all(abs(from_db[k] - from_memory[k]) < 1e-5 for k in from_db)
+
+
+def test_a_hint_from_another_service_is_listed_among_the_reasons():
+    from app.evidence import assess_uncertainty
+    doc = {"evidence_id": "INC-001", "root_service": "payment"}
+    cause = {"service": "inventory", "count": 5}
+    result = assess_uncertainty("insufficient", cause, [], False, hint=(doc, 0.8))
+    assert result["level"] == "unknown"
+    assert any("another service (INC-001 on payment)" in reason for reason in result["reasons"])

@@ -109,3 +109,25 @@ def test_result_reports_the_support_of_the_best_incident(search):
     possible = retrieve_knowledge(search, FakeGraph(), "Checkout fails", service="gateway", cause=CAUSE, zone=(0.0, 2.0))
     assert likely.support == "likely" and likely.sufficient and not likely.widened
     assert possible.support == "possible" and possible.sufficient and not possible.widened
+
+
+class StubSearch:
+    """Fixed results: one weak incident on inventory, a strong one on payment found only by widening."""
+    INVENTORY = {"doc_id": "INC-015", "evidence_id": "INC-015", "kind": "incident", "root_service": "inventory"}
+    PAYMENT = {"doc_id": "INC-001", "evidence_id": "INC-001", "kind": "incident", "root_service": "payment"}
+
+    def search(self, text, kind, top_k, root_services=None, evidence_ids=None):
+        if kind == "adr":
+            return []
+        if root_services == {"inventory"}:
+            return [(self.INVENTORY, 0.30)]
+        return [(self.PAYMENT, 0.80), (self.INVENTORY, 0.30)]
+
+
+def test_widened_incidents_are_evidence_and_a_hint_but_never_make_the_evidence_sufficient():
+    cause = {"service": "inventory", "text": "inventory: Database connection pool exhausted"}
+    result = retrieve_knowledge(StubSearch(), FakeGraph(), "Stock checks fail", service="gateway", cause=cause,
+                                zone=(0.456, 0.531))
+    assert result.widened and [doc["evidence_id"] for doc, _ in result.incidents] == ["INC-001", "INC-015"]
+    assert result.support == "insufficient" and not result.sufficient
+    assert result.hint[0]["evidence_id"] == "INC-001"

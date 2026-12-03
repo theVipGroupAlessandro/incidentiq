@@ -1,0 +1,148 @@
+INVESTIGATION
+Question: Checkout is returning errors since about 13:00. What is going on?
+Selected service: payment
+Time window: 2026-08-19T12:58:00Z -> 2026-08-19T13:58:00Z
+Services the selected one calls (downstream): ['inventory', 'notification', 'order']
+
+CANDIDATE CAUSE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0318" type="log group" service="payment" label="own" scope="cause search" count="7" first_seen="2026-08-19T13:08:00.000Z" last_seen="2026-08-19T13:20:32.568Z" similarity_to_question="0.23">
+payment: Database connection pool exhausted (50/50 connections in use)
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE CANDIDATE CAUSE (time order)
+<evidence id="LOG-0324" type="log group" service="order" label="waiting" waits_on="payment" scope="cause search" count="4" first_seen="2026-08-19T13:14:46.910Z" last_seen="2026-08-19T13:19:44.684Z" similarity_to_question="0.48">
+order: Timeout calling payment after 10000 ms
+</evidence>
+<evidence id="LOG-0329" type="log group" service="order" label="waiting" waits_on="payment" scope="cause search" count="2" first_seen="2026-08-19T13:19:10.980Z" last_seen="2026-08-19T13:20:01.064Z" similarity_to_question="0.38">
+order: 502 Bad Gateway from payment
+</evidence>
+
+SYMPTOMS NOT EXPLAINED BY THE CANDIDATE CAUSE (time order)
+none
+
+OTHER OWN ERRORS IN THE WINDOW (possibly noise or a second problem)
+<evidence id="LOG-0323" type="log group" service="payment" label="own" scope="cause search" count="1" first_seen="2026-08-19T13:14:45.356Z" last_seen="2026-08-19T13:14:45.356Z" similarity_to_question="0.38">
+payment: Timed out waiting for a database connection after 5000 ms
+</evidence>
+
+PAST INCIDENTS (similarity to the search text; likely / possible / weak against the relevance zone)
+<evidence id="INC-001" type="incident" root_service="payment" similarity="0.78" support="likely">
+Payment database connection pool exhausted. Symptoms: payment logged 'Database connection pool exhausted' and requests waited for a free connection. order reported timeouts and 5xx errors calling payment. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. Cause: A traffic spike from a marketing campaign used all 50 connections. Mitigation: Scaled out payment and enabled queueing at the gateway.
+</evidence>
+<evidence id="INC-013" type="incident" root_service="payment" similarity="0.71" support="likely">
+Payment database connection pool exhausted. Symptoms: payment logged 'Database connection pool exhausted' and requests waited for a free connection. order reported timeouts and 5xx errors calling payment. Cause: A nightly batch job opened connections in parallel with live traffic. Mitigation: Moved the batch job to a separate connection pool.
+</evidence>
+<evidence id="INC-002" type="incident" root_service="payment" similarity="0.56" support="likely">
+Payment timeouts calling payment-provider.example.com. Symptoms: payment requests to payment-provider.example.com timed out and were retried. order reported timeouts and 5xx errors calling payment. Cause: payment-provider.example.com was in an unannounced maintenance window. Mitigation: Waited for the provider to recover; added status-page monitoring.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-001" type="ADR" section="consequences" similarity="0.56">
+Database connection pool limits (Consequences): A single service can no longer exhaust the whole database. Under heavy load a service fails fast with "connection pool exhausted" instead of hanging, so its callers see timeouts and 5xx errors. Pool size changes must go through review.
+</evidence>
+<evidence id="ADR-002" type="ADR" section="context" similarity="0.37">
+Timeouts, retries and circuit breakers for external APIs (Context): Calls to external providers (payment provider, warehouse API, tax API, SMTP) had no timeout. When a provider was slow, threads piled up and the slowdown spread to our own services.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['order', 'payment']
+Possible from the graph only (not confirmed): ['gateway', 'inventory', 'notification']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: likely
+- a similar past incident was found
+
+ALLOWED EVIDENCE IDS
+ADR-001, ADR-002, INC-001, INC-002, INC-013, LOG-0318, LOG-0323, LOG-0324, LOG-0329 
+
+{
+  "service": "payment",
+  "window": {
+    "start": "2026-08-19T12:58:00Z",
+    "end": "2026-08-19T13:58:00Z",
+    "default": false
+  },
+  "uncertainty_level": "likely",
+  "insufficient_evidence": false,
+  "missing_context": false,
+  "affected_services": {
+    "observed": [
+      "order",
+      "payment"
+    ],
+    "possible": [
+      "gateway",
+      "inventory",
+      "notification"
+    ]
+  },
+  "likely_cause": "Database connection pool exhausted in payment service",
+  "observed_facts": [
+    {
+      "statement": "payment service logged 'Database connection pool exhausted (50/50 connections in use)' between 2026-08-19T13:08:00Z and 2026-08-19T13:20:32Z",
+      "evidence_ids": [
+        "LOG-0318"
+      ]
+    },
+    {
+      "statement": "order service reported timeouts calling payment after 10000 ms between 2026-08-19T13:14:46Z and 2026-08-19T13:19:44Z",
+      "evidence_ids": [
+        "LOG-0324"
+      ]
+    },
+    {
+      "statement": "order service reported 502 Bad Gateway from payment between 2026-08-19T13:19:10Z and 2026-08-19T13:20:01Z",
+      "evidence_ids": [
+        "LOG-0329"
+      ]
+    },
+    {
+      "statement": "payment service logged a single timeout waiting for a database connection between 2026-08-19T13:14:45Z and 2026-08-19T13:14:45Z",
+      "evidence_ids": [
+        "LOG-0323"
+      ]
+    }
+  ],
+  "hypotheses": [
+    {
+      "statement": "The payment service's database connection pool was exhausted due to a traffic spike from a marketing campaign, causing order service timeouts and 502 errors",
+      "evidence_ids": [
+        "INC-001"
+      ]
+    },
+    {
+      "statement": "The payment service's database connection pool was exhausted due to a nightly batch job opening connections in parallel with live traffic, causing order service timeouts and 502 errors",
+      "evidence_ids": [
+        "INC-013"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    "Check if there was a marketing campaign running during the time window",
+    "Verify if a nightly batch job was scheduled to run during the time window"
+  ],
+  "uncertainty": "likely",
+  "evidence_ids": [
+    "INC-001",
+    "INC-013",
+    "LOG-0318",
+    "LOG-0323",
+    "LOG-0324",
+    "LOG-0329"
+  ],
+  "check": {
+    "valid": true,
+    "problems": []
+  },
+  "model": "qwen3:4b",
+  "seconds": 251.0,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 10.5,
+    "prompt_tokens": 1638,
+    "prompt_s": 58.4,
+    "answer_tokens": 527,
+    "answer_s": 182.0,
+    "total_s": 250.9
+  }
+}

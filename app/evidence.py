@@ -57,7 +57,7 @@ class MemoryLogs:
                 if g["services"][0] in services and g["first_seen"] <= end and g["last_seen"] >= start]
 
     def latest(self, services):
-        """Time of the most recent log of these services, or None if they have no logs, with default window"""
+        """Time of the most recent log of these services, or None if they have no logs."""
         return max((g["last_seen"] for g in self.all_groups if g["services"][0] in services), default=None)
 
     def similarity(self, question, groups):
@@ -70,7 +70,7 @@ class MemoryLogs:
 
 
 def _iso(moment):
-    """Same text format as the fixture timestamps (UTC, milliseconds, 'Z'), so both sources compare alike. Postgress use a type Data"""
+    """Same text format as the fixture timestamps (UTC, milliseconds, 'Z'), so both sources compare alike."""
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
@@ -125,7 +125,7 @@ def default_window(logs, services, length=DEFAULT_WINDOW):
     return _iso(start), end
 
 
-def assess_uncertainty(support, cause, unexplained, window_is_default):
+def assess_uncertainty(support, cause, unexplained, window_is_default, hint=None):
     """Uncertainty level computed by the code, with the reasons the language model will put into words.
 
     Base: the support of the best past incident (likely / possible / unknown, from the uncertainty zone).
@@ -142,6 +142,10 @@ def assess_uncertainty(support, cause, unexplained, window_is_default):
     reasons.insert(0, {LIKELY: "a similar past incident was found",
                        POSSIBLE: "the most similar past incident is only partly similar",
                        UNKNOWN: "no similar past incident: the cause is not explained by known precedents"}[level])
+    if hint:
+        doc, _ = hint
+        reasons.append(f"a similar failure happened on another service ({doc['evidence_id']} on {doc['root_service']}): "
+                       "a hint where to look, not a known explanation")
     if cause["count"] < 2:
         reasons.append("the candidate cause occurred only once, so it may be noise")
     if unexplained:
@@ -241,7 +245,7 @@ def build_evidence(question, service, graph, logs, search, start=None, end=None,
     # Step 4: similar incidents and accepted ADRs.
     knowledge = retrieve_knowledge(search, graph, question, service=service, cause=cause, query_mode=query_mode,
                                    zone=zone, k_incidents=k_incidents, k_adrs=k_adrs)
-    uncertainty = assess_uncertainty(knowledge.support, cause, unexplained, is_default)
+    uncertainty = assess_uncertainty(knowledge.support, cause, unexplained, is_default, knowledge.hint)
 
     return EvidencePackage(question, service, start, end, is_default, upstream, downstream, timeline, cause,
                            symptoms, unexplained, affected, knowledge, uncertainty)
