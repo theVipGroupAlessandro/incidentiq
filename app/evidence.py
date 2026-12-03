@@ -190,7 +190,7 @@ class EvidencePackage:
 
 
 def build_evidence(question, service, graph, logs, search, start=None, end=None, query_mode="both",
-                   zone=ZONES[DEFAULT_MODEL], k_incidents=3, k_adrs=2):
+                   zone=ZONES[DEFAULT_MODEL], k_incidents=3, k_adrs=2, exclude_ids=()):
     """Run steps 2-4 for one question and return the evidence package.
 
     graph:  Neo4jGraph (services, upstream, downstream, accepted_adrs).
@@ -198,6 +198,7 @@ def build_evidence(question, service, graph, logs, search, start=None, end=None,
     search: PostgresKnowledge or MemoryKnowledge.
     service: the service the engineer selected (required, must exist in the graph).
     start, end: the time window (ISO strings), both or neither; without them, see default_window.
+    exclude_ids: incident/ADR ids left out of the evidence (evaluation only, leave-one-out).
     """
     all_services = graph.services()
     if not service:
@@ -244,7 +245,7 @@ def build_evidence(question, service, graph, logs, search, start=None, end=None,
 
     # Step 4: similar incidents and accepted ADRs.
     knowledge = retrieve_knowledge(search, graph, question, service=service, cause=cause, query_mode=query_mode,
-                                   zone=zone, k_incidents=k_incidents, k_adrs=k_adrs)
+                                   zone=zone, k_incidents=k_incidents, k_adrs=k_adrs, exclude_ids=exclude_ids)
     uncertainty = assess_uncertainty(knowledge.support, cause, unexplained, is_default, knowledge.hint)
 
     return EvidencePackage(question, service, start, end, is_default, upstream, downstream, timeline, cause,
@@ -289,6 +290,8 @@ def main():
     parser.add_argument("--start", help="window start, e.g. 2026-11-09T10:30:00Z (optional, with --end)")
     parser.add_argument("--end", help="window end (optional, with --start)")
     parser.add_argument("--query-mode", choices=["question", "message", "both"], default="both")
+    parser.add_argument("--exclude", nargs="*", default=[],
+                        help="evaluation only: incident/ADR ids to leave out, e.g. the episode's own incident")
     args = parser.parse_args()
 
     if args.scenario:
@@ -310,7 +313,7 @@ def main():
         package = build_evidence(question, service, graph=Neo4jGraph(driver),
                                  logs=PostgresLogs(connection, encode=encode),
                                  search=PostgresKnowledge(connection, encode=encode), start=start, end=end,
-                                 query_mode=args.query_mode)
+                                 query_mode=args.query_mode, exclude_ids=set(args.exclude))
         print_package(package)
 
 

@@ -120,7 +120,7 @@ def best_per_evidence(results, k):
 
 
 def retrieve_knowledge(search, graph, question, service=None, cause=None, query_mode="both",
-                       zone=ZONES[DEFAULT_MODEL], k_incidents=3, k_adrs=2):
+                       zone=ZONES[DEFAULT_MODEL], k_incidents=3, k_adrs=2, exclude_ids=()):
     """Incidents and accepted ADRs for one investigation.
 
     search: MemoryKnowledge or PostgresKnowledge.
@@ -128,6 +128,8 @@ def retrieve_knowledge(search, graph, question, service=None, cause=None, query_
             (app.graph_neo4j.Neo4jGraph in the real system).
     service: the service the engineer selected (None = no graph filter for incidents).
     cause:   the candidate root cause from step 3 (a timeline entry), or None.
+    exclude_ids: evidence ids never returned (evaluation only, leave-one-out: the record of the incident
+             being investigated must not be part of its own evidence).
     """
     text = query_text(question, cause, query_mode)
 
@@ -137,8 +139,11 @@ def retrieve_knowledge(search, graph, question, service=None, cause=None, query_
     incident_services = {cause["service"]} if cause else graph_services
     widened = False
 
+    def kept(results):
+        return [(doc, score) for doc, score in results if doc["evidence_id"] not in exclude_ids]
+
     def find_incidents(services):
-        return best_per_evidence(search.search(text, "incident", 20, root_services=services), k_incidents)
+        return best_per_evidence(kept(search.search(text, "incident", 20, root_services=services)), k_incidents)
 
     def best(found):
         return max((score for _, score in found), default=None)
@@ -160,7 +165,7 @@ def retrieve_knowledge(search, graph, question, service=None, cause=None, query_
     # Accepted ADRs linked by the graph to the services involved (all accepted ADRs if no service is known).
     adr_services = (graph_services or set()) | ({cause["service"]} if cause else set())
     adr_ids = graph.accepted_adrs(sorted(adr_services) if adr_services else None)
-    adrs = best_per_evidence(search.search(text, "adr", 20, evidence_ids=adr_ids), k_adrs)
+    adrs = best_per_evidence(kept(search.search(text, "adr", 20, evidence_ids=adr_ids)), k_adrs)
 
     return KnowledgeResult(
         query_text=text,

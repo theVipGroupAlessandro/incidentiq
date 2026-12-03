@@ -270,6 +270,8 @@ def main():
     parser.add_argument("--end")
     parser.add_argument("--model", help=f"Ollama model (default: OLLAMA_MODEL or {DEFAULT_LLM})")
     parser.add_argument("--show-prompt", action="store_true", help="print the prompt sent to the model")
+    parser.add_argument("--exclude", nargs="*", default=[],
+                        help="evaluation only: incident/ADR ids to leave out, e.g. the episode's own incident")
     args = parser.parse_args()
 
     from app.db import neo4j_driver, postgres_connection
@@ -291,7 +293,8 @@ def main():
     with postgres_connection() as connection, neo4j_driver() as driver:
         package = build_evidence(question, service, graph=Neo4jGraph(driver),
                                  logs=PostgresLogs(connection, encode=encode),
-                                 search=PostgresKnowledge(connection, encode=encode), start=start, end=end)
+                                 search=PostgresKnowledge(connection, encode=encode), start=start, end=end,
+                                 exclude_ids=set(args.exclude))
     if args.show_prompt:
         print(build_messages(package)[1]["content"], "\n")
     print(json.dumps(investigate(package, model=args.model), indent=2, ensure_ascii=False))

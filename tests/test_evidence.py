@@ -205,3 +205,12 @@ def test_a_hint_from_another_service_is_listed_among_the_reasons():
     result = assess_uncertainty("insufficient", cause, [], False, hint=(doc, 0.8))
     assert result["level"] == "unknown"
     assert any("another service (INC-001 on payment)" in reason for reason in result["reasons"])
+
+
+def test_leave_one_out_removes_the_episode_incident_from_the_evidence(sources):
+    full = build(sources, zone=(0.0, 0.0))
+    first = full.knowledge.incidents[0][0]["evidence_id"]
+    without = build(sources, zone=(0.0, 0.0), exclude_ids={first})
+    assert first not in {d["evidence_id"] for d, _ in without.knowledge.incidents}
+    assert first not in without.allowed_ids
+    assert len(without.knowledge.incidents) == len(full.knowledge.incidents)  # the next one takes its place
