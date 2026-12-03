@@ -124,7 +124,7 @@ configs:
         batch:
           timeout: 2s
       exporters:
-        otlphttp/ingest:
+        otlp_http/ingest:
           endpoint: http://ingest:8000     # posts to http://ingest:8000/v1/logs
           encoding: json                   # the endpoint reads OTLP/JSON
           compression: none
@@ -135,4 +135,4 @@ configs:
           logs:
             receivers: [otlp]
             processors: [batch]
-            exporters: [otlphttp/ingest, debug
+            exporters: [otlp_http/ingest, debug]
