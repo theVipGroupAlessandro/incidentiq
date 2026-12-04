@@ -18,13 +18,13 @@ def test_affected_services_start_with_root_service():
 
 
 def test_incidents_of_the_same_type_are_different():
-    causes = [i["cause"] for i in build_incidents()]
+    causes = [i["underlying_cause"] for i in build_incidents()]
     assert len(causes) == len(set(causes))
 
 
 def test_required_fields_are_filled():
     for incident in build_incidents():
-        for field in ("title", "date", "symptoms", "cause", "mitigation"):
+        for field in ("title", "date", "symptoms", "underlying_cause", "mitigation"):
             assert incident[field]
 
 

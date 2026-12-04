@@ -51,3 +51,13 @@ def test_symptoms_consistent_with_the_cause_follow_the_call_chain():
     cause = candidate_cause(timeline)
     explained = consistent_symptoms(timeline, cause, upstream_of_cause={"order": 1, "gateway": 2})
     assert {entry["doc_id"] for entry in explained} == {"LOG-2", "LOG-3"}
+
+
+def test_demo_prints_labels_and_the_candidate_cause(monkeypatch, capsys):
+    from app import timeline
+    monkeypatch.setattr("sys.argv", ["timeline", "--service", "payment", "notification", "order", "inventory",
+                                     "--start", "2026-11-09T10:30:00Z", "--end", "2026-11-09T11:30:00Z"])
+    timeline.main()
+    output = capsys.readouterr().out
+    assert "waiting" in output and "own" in output
+    assert "Candidate cause (*): LOG-0577  payment: Database connection pool exhausted" in output

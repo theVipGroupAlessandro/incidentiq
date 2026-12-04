@@ -45,12 +45,12 @@ def load_log_groups(cursor, groups, service_ids, event_ids):
 def load_incidents(cursor, incidents, service_ids):
     cursor.executemany(
         "INSERT INTO incidents (id, title, incident_date, status, root_service_id, failure_type, "
-        "affected_services, symptoms, cause, mitigation) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "affected_services, symptoms, underlying_cause, mitigation) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
         "ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, status = EXCLUDED.status, "
-        "symptoms = EXCLUDED.symptoms, cause = EXCLUDED.cause, mitigation = EXCLUDED.mitigation, "
+        "symptoms = EXCLUDED.symptoms, underlying_cause = EXCLUDED.underlying_cause, mitigation = EXCLUDED.mitigation, "
         "affected_services = EXCLUDED.affected_services",
         [(i["id"], i["title"], i["date"], i["status"], service_ids[i["service"]], i["failure_type"],
-          i["affected_services"], i["symptoms"], i["cause"], i["mitigation"]) for i in incidents])
+          i["affected_services"], i["symptoms"], i["underlying_cause"], i["mitigation"]) for i in incidents])
 
 
 def load_adrs(cursor, adrs):
@@ -66,12 +66,12 @@ def load_adrs(cursor, adrs):
 
 def load_knowledge_documents(cursor, documents):
     cursor.executemany(
-        "INSERT INTO knowledge_documents (doc_id, evidence_id, kind, services, root_service, status, body) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT (doc_id) DO UPDATE SET services = EXCLUDED.services, status = EXCLUDED.status, "
-        "body = EXCLUDED.body",
-        [(d["doc_id"], d["evidence_id"], d["kind"], d["services"], d["root_service"], d["status"], d["text"])
-         for d in documents])
+        "INSERT INTO knowledge_documents (doc_id, evidence_id, kind, services, root_service, failure_type, "
+        "status, body) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+        "ON CONFLICT (doc_id) DO UPDATE SET services = EXCLUDED.services, failure_type = EXCLUDED.failure_type, "
+        "status = EXCLUDED.status, body = EXCLUDED.body",
+        [(d["doc_id"], d["evidence_id"], d["kind"], d["services"], d["root_service"], d["failure_type"],
+          d["status"], d["text"]) for d in documents])
 
 
 def load_all(connection):

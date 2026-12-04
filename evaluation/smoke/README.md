@@ -22,3 +22,21 @@ before the evaluation; the changes it led to are listed below.
 
 **Effect on reported results:** the INC-013 development case was used to find these problems, so its result
 after the changes is slightly optimistic (at least for the uncertainty field).
+
+
+
+## Second run: leave-one-out (`--exclude INC-013`)
+
+**Output:** `inc13_qwen3-4b_leave-one-out.txt` (with the prompt).
+
+- Without INC-013 the package holds INC-001 (same failure: pool exhausted, 0.78), INC-002 and INC-014
+  (timeouts to the external payment provider, 0.56 and 0.55). All three are marked "likely": the last two only
+  just pass the upper bound (0.531) although they describe a different failure.
+- The model finds the right failure (pool exhausted) but gives one hypothesis only, with the trigger of INC-001
+  (marketing campaign); the real trigger was the nightly batch job. Nothing in the logs points to a traffic spike.
+- Recommended checks: one detail not in the evidence (pool size increased after INC-001; the mitigation was
+  scale-out and queueing). ADR-001 is in the package and its content is used in a check, but it is never cited.
+- The uncertainty sentence is still the single word "likely".
+- Stability: runs without a cached prompt gave identical answers; one run with a cached prompt (prompt read in
+  0.2 s) gave a slightly different answer. Few runs: a hypothesis, not a measurement.
+- Time: 242.9 s (prompt 1663 tokens in 61.1 s, answer 516 tokens in 173.0 s).

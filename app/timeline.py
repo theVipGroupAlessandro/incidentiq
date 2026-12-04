@@ -60,3 +60,31 @@ def consistent_symptoms(timeline, cause, upstream_of_cause):
         return []
     chain = {cause["service"], *upstream_of_cause}
     return [entry for entry in timeline if entry["kind"] == "waiting" and entry["waiting_on"] in chain]
+
+
+def main():
+    import argparse
+
+    from app.logs import log_documents
+    from data.topology import SERVICES
+
+    parser = argparse.ArgumentParser(description="Show the labelled log timeline and the candidate root cause.")
+    parser.add_argument("--service", nargs="+", required=True,
+                        help="services to look at, e.g. payment notification order inventory")
+    parser.add_argument("--start", required=True, help="window start, e.g. 2026-08-19T13:00:00Z")
+    parser.add_argument("--end", required=True, help="window end")
+    args = parser.parse_args()
+
+    timeline = build_timeline(log_documents(), args.service, args.start, args.end, SERVICES)
+    cause = candidate_cause(timeline)
+    print(f"  {'time':<9}{'label':<8}{'waits on':<13}{'count':<6}message")
+    for entry in timeline:
+        mark = "*" if entry is cause else " "
+        print(f"{mark} {entry['first_seen'][11:19]}  {entry['kind']:<7} {entry['waiting_on'] or '-':<12} "
+              f"x{entry['count']:<4} {entry['text'][:60]}")
+    print(f"\nCandidate cause (*): {cause['doc_id']}  {cause['text']}" if cause
+          else "\nCandidate cause: none (no own error in the window)")
+
+
+if __name__ == "__main__":
+    main()

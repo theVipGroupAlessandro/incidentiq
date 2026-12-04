@@ -1,7 +1,8 @@
 """Incident records (post-mortems) for the historical episodes.
 
-Each failure type has five (cause, mitigation) variants, used in order,
+Each failure type has five (underlying cause, mitigation) variants, used in order,
 so the five incidents of the same type do not read the same.
+The underlying cause is why the failure happened (e.g. a nightly batch job); the failure itself is failure_type.
 """
 from app.graph_local import upstream_callers
 from data.catalog import EXTERNAL
@@ -106,7 +107,7 @@ def build_incidents():
             "failure_type": failure,
             "affected_services": [service, *affected],
             "symptoms": " ".join(symptoms),
-            "cause": cause.format(**names),
+            "underlying_cause": cause.format(**names),
             "mitigation": mitigation.format(**names),
         })
     return incidents

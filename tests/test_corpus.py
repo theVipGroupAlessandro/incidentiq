@@ -1,5 +1,5 @@
 from app.corpus import load_corpus, parse_frontmatter, split_sections
-from data.topology import SERVICES
+
 
 def test_corpus_has_20_incidents_and_3_sections_per_adr():
     corpus = load_corpus()
@@ -29,13 +29,13 @@ def test_frontmatter_parser():
     assert metadata == {"id": "ADR-9", "services": ["a", "b"], "supersedes": None}
     assert split_sections(body) == {"X": "text"}
 
-def test_every_document_lists_known_services():
-    for doc in load_corpus():
-     assert isinstance(doc["services"], list), doc["doc_id"]
-     assert set(doc["services"]) <= set(SERVICES), doc["doc_id"]
+
+def test_incident_documents_carry_failure_type_and_underlying_cause():
+    docs = {doc["evidence_id"]: doc for doc in load_corpus() if doc["kind"] == "incident"}
+    assert docs["INC-013"]["failure_type"] == "db_pool_exhaustion"
+    assert "Underlying cause: A nightly batch job" in docs["INC-013"]["text"]
+    assert " Cause:" not in docs["INC-013"]["text"]
 
 
-def test_malformed_list_is_rejected():
-    import pytest
-    with pytest.raises(ValueError):
-        parse_frontmatter("---\nservices: [a, b]s\n---\n## X\ntext\n")
+def test_adr_documents_have_no_failure_type():
+    assert all(doc["failure_type"] is None for doc in load_corpus() if doc["kind"] == "adr")

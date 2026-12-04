@@ -21,7 +21,7 @@ DEFAULT_MODEL = "minilm"
 # Uncertainty zone per model, from the retrieval benchmark on the 56 development queries (01/12/2026):
 # (mean of answerable queries - 2 SD, mean of no-evidence queries + 2 SD) of the best score.
 # Scales differ per model: never share a zone. Recompute when queries or models change.
-ZONES = {"minilm": (0.456, 0.531), "bge-small": (0.661, 0.733)}
+ZONES = {"minilm": (0.452, 0.531), "bge-small": (0.661, 0.732)}
 
 # Support of the best incident for the candidate explanation
 LIKELY, POSSIBLE, INSUFFICIENT = "likely", "possible", "insufficient"
@@ -97,7 +97,7 @@ class PostgresKnowledge:
     def search(self, text, kind, top_k, root_services=None, evidence_ids=None):
         vector = to_pgvector(self.encode([self.prefix + text])[0])
         rows = self.connection.execute(
-            "SELECT d.doc_id, d.evidence_id, d.kind, d.services, d.root_service, d.status, d.body, "
+            "SELECT d.doc_id, d.evidence_id, d.kind, d.services, d.root_service, d.failure_type, d.status, d.body, "
             "       1 - (e.embedding <=> %(vector)s::vector) AS score "
             "FROM knowledge_documents d JOIN knowledge_embeddings e ON e.doc_id = d.doc_id "
             "WHERE e.model = %(model)s AND d.kind = %(kind)s "
@@ -107,8 +107,8 @@ class PostgresKnowledge:
             {"vector": vector, "model": self.model_key, "kind": kind, "k": top_k,
              "roots": list(root_services) if root_services is not None else None,
              "ids": list(evidence_ids) if evidence_ids is not None else None}).fetchall()
-        keys = ("doc_id", "evidence_id", "kind", "services", "root_service", "status", "text")
-        return [(dict(zip(keys, row[:7])), float(row[7])) for row in rows]
+        keys = ("doc_id", "evidence_id", "kind", "services", "root_service", "failure_type", "status", "text")
+        return [(dict(zip(keys, row[:8])), float(row[8])) for row in rows]
 
 
 def best_per_evidence(results, k):

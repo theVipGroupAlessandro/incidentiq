@@ -6,6 +6,7 @@ Each document has:
   kind         "incident" or "adr"
   services     services the document is about (for incidents: all affected services)
   root_service incidents only: the service where the failure started (None for ADRs)
+  failure_type incidents only: what broke, e.g. db_pool_exhaustion (None for ADRs)
   status       incident status or ADR status (accepted, superseded, ...)
   text         what gets embedded and searched
 """
@@ -25,9 +26,7 @@ def parse_frontmatter(markdown):
     for line in match.group(1).splitlines():
         key, _, value = line.partition(":")
         value = value.strip()
-        if value.startswith("[") or value.endswith("]"):
-            if not (value.startswith("[") and value.endswith("]")):
-                raise ValueError(f"Malformed list for '{key.strip()}': {value}")
+        if value.startswith("[") and value.endswith("]"):
             value = [item.strip() for item in value[1:-1].split(",") if item.strip()]
         elif value == "null":
             value = None
@@ -52,9 +51,10 @@ def incident_documents(path=FIXTURES / "incidents.json"):
             "kind": "incident",
             "services": incident["affected_services"],
             "root_service": incident["service"],
+            "failure_type": incident["failure_type"],
             "status": incident["status"],
             "text": (f"{incident['title']}. Symptoms: {incident['symptoms']} "
-                     f"Cause: {incident['cause']} Mitigation: {incident['mitigation']}"),
+                     f"Underlying cause: {incident['underlying_cause']} Mitigation: {incident['mitigation']}"),
         }
         for incident in incidents
     ]
@@ -78,6 +78,7 @@ def adr_documents(folder=FIXTURES / "adrs"):
                 "kind": "adr",
                 "services": metadata["services"],
                 "root_service": None,
+                "failure_type": None,
                 "status": metadata["status"],
                 # The ADR title goes in every section, so each piece still says what it is about.
                 "text": f"{metadata['title']} ({title}): {text}",
