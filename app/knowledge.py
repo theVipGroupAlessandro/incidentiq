@@ -46,6 +46,10 @@ class KnowledgeResult:
                                                      # cause's service vs the zone (widened incidents never count)
     hint: tuple | None = None                        # (doc, score): best incident found only by widening, on another
                                                      # service, that reaches the zone: a hint, not an explanation
+    reference: dict | None = None                    # best incident of the cause's service when it reaches the zone:
+                                                     # the incident the level rests on. Other incidents are labelled
+                                                     # same / different type against its failure_type. None when
+                                                     # the level is unknown or there is no candidate cause.
 
     @property
     def sufficient(self):
@@ -175,4 +179,5 @@ def retrieve_knowledge(search, graph, question, service=None, cause=None, query_
         widened=widened,
         support=support,
         hint=hint,
+        reference=incidents[0][0] if cause and support != INSUFFICIENT else None,
     )

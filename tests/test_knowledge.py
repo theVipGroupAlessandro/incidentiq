@@ -109,6 +109,8 @@ def test_result_reports_the_support_of_the_best_incident(search):
     possible = retrieve_knowledge(search, FakeGraph(), "Checkout fails", service="gateway", cause=CAUSE, zone=(0.0, 2.0))
     assert likely.support == "likely" and likely.sufficient and not likely.widened
     assert possible.support == "possible" and possible.sufficient and not possible.widened
+    # The reference is the best incident of the cause's service, the one the level rests on.
+    assert likely.reference is likely.incidents[0][0] and possible.reference is possible.incidents[0][0]
 
 
 class StubSearch:
@@ -127,7 +129,8 @@ class StubSearch:
 def test_widened_incidents_are_evidence_and_a_hint_but_never_make_the_evidence_sufficient():
     cause = {"service": "inventory", "text": "inventory: Database connection pool exhausted"}
     result = retrieve_knowledge(StubSearch(), FakeGraph(), "Stock checks fail", service="gateway", cause=cause,
-                                zone=(0.456, 0.531))
+                                zone=(0.452, 0.531))
     assert result.widened and [doc["evidence_id"] for doc, _ in result.incidents] == ["INC-001", "INC-015"]
     assert result.support == "insufficient" and not result.sufficient
     assert result.hint[0]["evidence_id"] == "INC-001"
+    assert result.reference is None  # unknown: no reference, even though a hint exists on another service

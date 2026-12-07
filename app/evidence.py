@@ -125,7 +125,7 @@ def default_window(logs, services, length=DEFAULT_WINDOW):
     return _iso(start), end
 
 
-def assess_uncertainty(support, cause, unexplained, window_is_default, hint=None):
+def assess_uncertainty(support, cause, unexplained, window_is_default, hint=None, reference=None):
     """Uncertainty level computed by the code, with the reasons the language model will put into words.
 
     Base: the support of the best past incident (likely / possible / unknown, from the uncertainty zone).
@@ -139,8 +139,10 @@ def assess_uncertainty(support, cause, unexplained, window_is_default, hint=None
         return {"level": MISSING_CONTEXT, "reasons": ["no own error in the logs of the window"] + reasons}
 
     level = LEVEL_FROM_SUPPORT[support]
-    reasons.insert(0, {LIKELY: "a similar past incident was found",
-                       POSSIBLE: "the most similar past incident is only partly similar",
+    precedent = (f" ({reference['evidence_id']}, {reference.get('failure_type')} on {cause['service']})"
+                 if reference else "")
+    reasons.insert(0, {LIKELY: f"a similar past incident was found on the same service{precedent}",
+                       POSSIBLE: f"the most similar past incident is only partly similar{precedent}",
                        UNKNOWN: "no similar past incident: the cause is not explained by known precedents"}[level])
     if hint:
         doc, _ = hint
@@ -246,7 +248,8 @@ def build_evidence(question, service, graph, logs, search, start=None, end=None,
     # Step 4: similar incidents and accepted ADRs.
     knowledge = retrieve_knowledge(search, graph, question, service=service, cause=cause, query_mode=query_mode,
                                    zone=zone, k_incidents=k_incidents, k_adrs=k_adrs, exclude_ids=exclude_ids)
-    uncertainty = assess_uncertainty(knowledge.support, cause, unexplained, is_default, knowledge.hint)
+    uncertainty = assess_uncertainty(knowledge.support, cause, unexplained, is_default, knowledge.hint,
+                                     knowledge.reference)
 
     return EvidencePackage(question, service, start, end, is_default, upstream, downstream, timeline, cause,
                            symptoms, unexplained, affected, knowledge, uncertainty)
