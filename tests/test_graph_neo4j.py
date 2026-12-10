@@ -59,3 +59,20 @@ def test_unknown_service_is_rejected():
 def test_graph_lists_its_services():
     driver = FakeDriver(records=[{"name": "gateway"}, {"name": "order"}])
     assert graph_neo4j.Neo4jGraph(driver).services() == ["gateway", "order"]
+
+
+def test_call_path_query_uses_shortest_path_and_returns_the_names():
+    driver = FakeDriver(records=[{"path": ["gateway", "order", "payment"]}])
+    assert graph_neo4j.call_path_neo4j(driver, "gateway", "payment") == ["gateway", "order", "payment"]
+    assert "shortestPath((a)-[:CALLS*1..3]->(b))" in driver.calls[-1][0]
+    assert graph_neo4j.call_path_neo4j(FakeDriver(), "payment", "gateway") is None   # no record: no path
+    same = FakeDriver()
+    assert graph_neo4j.call_path_neo4j(same, "payment", "payment") == ["payment"]
+    assert not any("shortestPath" in query for query, _ in same.calls)
+
+
+def test_hops_between_query_ignores_the_direction():
+    driver = FakeDriver(records=[{"hops": 1}])
+    assert graph_neo4j.hops_between_neo4j(driver, "notification", "payment") == 1
+    assert "shortestPath((a)-[:CALLS*1..3]-(b))" in driver.calls[-1][0]
+    assert graph_neo4j.hops_between_neo4j(FakeDriver(), "payment", "payment") == 0

@@ -1,4 +1,4 @@
-from app.timeline import build_timeline, candidate_cause, consistent_symptoms, waiting_on
+from app.timeline import build_timeline, consistent_symptoms, find_origin_failure, waiting_on
 
 SERVICES = ["gateway", "order", "payment", "inventory", "notification"]
 
@@ -38,26 +38,27 @@ def test_timeline_keeps_the_window_and_is_ordered_by_time():
 
 def test_candidate_is_the_earliest_repeated_own_error_not_isolated_noise():
     timeline = build_timeline(CASCADE, SERVICES, *WINDOW, SERVICES)
-    assert candidate_cause(timeline)["doc_id"] == "LOG-1"  # LOG-4 is earlier but seen only once
+    assert find_origin_failure(timeline)["doc_id"] == "LOG-1"  # LOG-4 is earlier but seen only once
 
 
 def test_no_own_error_means_no_candidate():
     only_symptoms = [entry for entry in CASCADE if entry["doc_id"] in ("LOG-2", "LOG-3")]
-    assert candidate_cause(build_timeline(only_symptoms, SERVICES, *WINDOW, SERVICES)) is None
+    assert find_origin_failure(build_timeline(only_symptoms, SERVICES, *WINDOW, SERVICES)) is None
 
 
-def test_symptoms_consistent_with_the_cause_follow_the_call_chain():
+def test_symptoms_consistent_with_the_failure_follow_the_call_chain():
     timeline = build_timeline(CASCADE, SERVICES, *WINDOW, SERVICES)
-    cause = candidate_cause(timeline)
-    explained = consistent_symptoms(timeline, cause, upstream_of_cause={"order": 1, "gateway": 2})
+    origin_failure = find_origin_failure(timeline)
+    explained = consistent_symptoms(timeline, origin_failure, upstream_of_failure={"order": 1, "gateway": 2})
     assert {entry["doc_id"] for entry in explained} == {"LOG-2", "LOG-3"}
 
 
-def test_demo_prints_labels_and_the_candidate_cause(monkeypatch, capsys):
+def test_demo_prints_labels_and_the_origin_failure(monkeypatch, capsys):
     from app import timeline
+    # Development episode INC-013 (not a held-out scenario).
     monkeypatch.setattr("sys.argv", ["timeline", "--service", "payment", "notification", "order", "inventory",
-                                     "--start", "2026-11-09T10:30:00Z", "--end", "2026-11-09T11:30:00Z"])
+                                     "--start", "2026-08-19T13:00:00Z", "--end", "2026-08-19T14:00:00Z"])
     timeline.main()
     output = capsys.readouterr().out
     assert "waiting" in output and "own" in output
-    assert "Candidate cause (*): LOG-0577  payment: Database connection pool exhausted" in output
+    assert "Origin failure (*): LOG-0318  payment: Database connection pool exhausted" in output

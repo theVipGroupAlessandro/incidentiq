@@ -1,16 +1,22 @@
 """Step 5 of the investigation: the evidence package given to the language model.
 
 For one question it runs steps 2-4 in order:
-  2. graph:     services the selected one calls (where the cause may be) and its callers (who is affected);
-  3. logs:      timeline of those services in the time window, candidate root cause; then the logs of the
-                services upstream of the cause, as evidence of the impact only (never as a cause);
+  2. graph:     services the selected one calls (where the failure may be) and its callers (who is affected);
+  3. logs:      timeline of those services in the time window, origin failure; then the logs of the
+                services upstream of the failure, as evidence of the impact only (never as the failure);
   4. retriever: similar past incidents and accepted ADRs (app.knowledge).
 Then it adds what the language model should not have to work out by itself:
-  - the semantic similarity of each log group to the question (evidence and ranking only);
+  - the semantic similarity of each log group to the question (evidence only, it does not order the logs);
+  - for each log group, the propagation path: the chain of calls from its service to the failure's service
+    (only for that service and the services upstream of it); for each past incident, its proximity (hops in
+    any direction between its root service and the failure's service). Similarity and hops are reported
+    side by side, never combined into one score: the brief gives no weights;
   - the affected services: observed (with log evidence) and possible (graph only, not confirmed);
-  - the uncertainty level with its reasons, computed by the code.
+  - the uncertainty level with its reasons, computed by the code, and possible_second_problem
+    (some symptoms are not explained by the origin failure).
 The package is plain data, not prompt text: it can be tested and measured without a language model.
-`allowed_ids` lists every evidence id the model may cite; any other id in an answer is rejected (step 6).
+`allowed_ids` lists every evidence id the model may cite (the ones in its bounded prompt: origin failure,
+explained symptoms, incidents, ADRs); any other id in an answer is rejected (step 6).
 
 Run from the project root (SSH tunnel open):
   python -m app.evidence --scenario SCN-01
@@ -30,13 +36,13 @@ from app.index_embeddings import to_pgvector
 from app.knowledge import (DEFAULT_MODEL, INSUFFICIENT, LIKELY, POSSIBLE, ZONES, KnowledgeResult,
                            PostgresKnowledge, retrieve_knowledge)
 from app.logs import log_documents
-from app.timeline import build_timeline, candidate_cause, consistent_symptoms
+from app.timeline import build_timeline, consistent_symptoms, find_origin_failure
 
 SCENARIOS_FILE = Path(__file__).parent.parent / "evaluation" / "scenarios.json"
 DEFAULT_WINDOW = timedelta(hours=1)
 
 # Uncertainty levels, most confident first. "unknown" = no known explanation (insufficient evidence);
-# "missing_context" = no own error in the logs of the window, so there is no candidate cause at all.
+# "missing_context" = no own error in the logs of the window, so there is no origin failure at all.
 UNKNOWN, MISSING_CONTEXT = "unknown", "missing_context"
 LEVEL_FROM_SUPPORT = {LIKELY: LIKELY, POSSIBLE: POSSIBLE, INSUFFICIENT: UNKNOWN}
 
@@ -125,35 +131,44 @@ def default_window(logs, services, length=DEFAULT_WINDOW):
     return _iso(start), end
 
 
-def assess_uncertainty(support, cause, unexplained, window_is_default, hint=None, reference=None):
-    """Uncertainty level computed by the code, with the reasons the language model will put into words.
+def assess_uncertainty(support, origin_failure, explained, unexplained, window_is_default, hint=None,
+                       reference=None):
+    """Uncertainty level computed by the code, with its reasons (the code writes the sentence, not the model).
 
     Base: the support of the best past incident (likely / possible / unknown, from the uncertainty zone).
-    An isolated cause or symptoms the cause does not explain lower "likely" to "possible"; they never lower
-    to "unknown", which is kept for "no known explanation". No candidate cause at all: missing context.
+    "likely" is lowered to "possible" when the origin failure itself is weak (seen only once) or when no
+    symptom is explained by it (the propagation could not be reconstructed); never to "unknown", which is
+    kept for "no known explanation". Unexplained symptoms do not change the level: they are reported as a
+    possible second problem. No origin failure at all: missing context.
     """
     reasons = []
     if window_is_default:
         reasons.append("no time window was given: the last hour of logs was used")
-    if cause is None:
+    if origin_failure is None:
         return {"level": MISSING_CONTEXT, "reasons": ["no own error in the logs of the window"] + reasons}
 
     level = LEVEL_FROM_SUPPORT[support]
-    precedent = (f" ({reference['evidence_id']}, {reference.get('failure_type')} on {cause['service']})"
-                 if reference else "")
+    service = origin_failure["service"]
+    precedent = f" ({reference['evidence_id']}, {reference.get('failure_type')} on {service})" if reference else ""
     reasons.insert(0, {LIKELY: f"a similar past incident was found on the same service{precedent}",
                        POSSIBLE: f"the most similar past incident is only partly similar{precedent}",
-                       UNKNOWN: "no similar past incident: the cause is not explained by known precedents"}[level])
+                       UNKNOWN: "no similar past incident: the failure is not explained by known precedents",
+                       }[level])
     if hint:
         doc, _ = hint
         reasons.append(f"a similar failure happened on another service ({doc['evidence_id']} on {doc['root_service']}): "
                        "a hint where to look, not a known explanation")
-    if cause["count"] < 2:
-        reasons.append("the candidate cause occurred only once, so it may be noise")
+    weak = origin_failure["count"] < 2
+    if weak:
+        reasons.append("the origin failure occurred only once, so it may be noise")
+    if not explained:
+        reasons.append("no symptom is explained by the origin failure: the propagation could not be reconstructed")
     if unexplained:
-        reasons.append(f"{len(unexplained)} symptom(s) are not explained by the candidate cause "
-                       "(the cause may be wrong, or there may be a second problem)")
-    if level == LIKELY and (cause["count"] < 2 or unexplained):
+        listed = ", ".join(f"{e['doc_id']} on {e['service']}, waiting on {e.get('waiting_on')}" for e in unexplained)
+        reasons.append(f"possible second problem: {len(unexplained)} symptom(s) ({listed}) are not explained by the "
+                       f"origin failure: they wait on services that are neither {service} nor call it within 3 hops, "
+                       "so another failure may be involved")
+    if level == LIKELY and (weak or not explained):
         level = POSSIBLE
     return {"level": level, "reasons": reasons}
 
@@ -166,14 +181,16 @@ class EvidencePackage:
     end: str | None
     default_window: bool        # True when the engineer gave no window
     upstream: dict              # callers of the selected service: who may be affected {service: hops}
-    downstream: dict            # services it calls: where the cause may be {service: hops}
+    downstream: dict            # services it calls: where the failure may be {service: hops}
     timeline: list              # log groups, oldest first: label own / waiting, scope, similarity to the question
-    cause: dict | None          # candidate root cause (a timeline entry), None if no own error
-    symptoms: list              # waiting entries the candidate cause explains
+    origin_failure: dict | None # the failure found in the logs (a timeline entry), None if no own error
+    symptoms: list              # waiting entries the origin failure explains
     unexplained_symptoms: list  # waiting entries it does not explain
     affected_services: dict     # {"observed": [...] with log evidence, "possible": [...] from the graph only}
     knowledge: KnowledgeResult  # incidents and ADRs from the retriever, with their support level
     uncertainty: dict           # {"level": likely / possible / unknown / missing_context, "reasons": [...]}
+    proximity: dict             # {incident id: hops between its root service and the origin failure's service,
+                                #  in any direction}; None values when there is no origin failure or no path
 
     @property
     def insufficient_evidence(self):
@@ -182,12 +199,23 @@ class EvidencePackage:
 
     @property
     def missing_context(self):
-        return self.cause is None
+        return self.origin_failure is None
+
+    @property
+    def possible_second_problem(self):
+        """True when some symptoms are not explained by the origin failure (another failure may exist)."""
+        return bool(self.unexplained_symptoms)
+
+    @property
+    def prompt_logs(self):
+        """The log groups shown to the language model: the origin failure and the symptoms it explains.
+        The other groups (unexplained symptoms, other own errors) stay in retrieved_evidence only."""
+        return [self.origin_failure, *self.symptoms] if self.origin_failure else []
 
     @property
     def allowed_ids(self):
-        """Every evidence id the language model may cite."""
-        return ({entry["doc_id"] for entry in self.timeline}
+        """Every evidence id the language model may cite: the ones shown in its prompt."""
+        return ({entry["doc_id"] for entry in self.prompt_logs}
                 | {doc["evidence_id"] for doc, _ in self.knowledge.incidents + self.knowledge.adrs})
 
 
@@ -208,7 +236,7 @@ def build_evidence(question, service, graph, logs, search, start=None, end=None,
     if service not in all_services:
         raise ValueError(f"Unknown service: {service!r}")
 
-    # Step 2: where to look for the cause: the selected service and everything it calls.
+    # Step 2: where to look for the origin failure: the selected service and everything it calls.
     upstream = graph.upstream(service)
     downstream = graph.downstream(service)
     candidates = [service, *downstream]
@@ -219,40 +247,52 @@ def build_evidence(question, service, graph, logs, search, start=None, end=None,
     if is_default:
         start, end = default_window(logs, candidates)
 
-    # Step 3: timeline of the candidate services and the candidate cause (chosen among them only).
+    # Step 3: timeline of the candidate services and the origin failure (chosen among them only).
     groups = logs.groups(candidates, start, end) if start else []
-    cause = candidate_cause(build_timeline(groups, candidates, start, end, all_services))
+    origin_failure = find_origin_failure(build_timeline(groups, candidates, start, end, all_services))
 
-    # Impact: the services upstream of the cause are affected by it; their logs are evidence of the impact.
-    upstream_of_cause = graph.upstream(cause["service"]) if cause else {}
-    impact_only = [s for s in upstream_of_cause if s not in candidates]
+    # Impact: the services upstream of the failure are affected by it; their logs are evidence of the impact.
+    upstream_of_failure = graph.upstream(origin_failure["service"]) if origin_failure else {}
+    impact_only = [s for s in upstream_of_failure if s not in candidates]
     if impact_only and start:
         groups += logs.groups(impact_only, start, end)
     timeline = build_timeline(groups, candidates + impact_only, start, end, all_services) if start else []
     for entry in timeline:
-        entry["scope"] = "cause search" if entry["service"] in candidates else "impact only"
-    if cause:
-        cause = next(entry for entry in timeline if entry["doc_id"] == cause["doc_id"])
+        entry["scope"] = "failure search" if entry["service"] in candidates else "impact only"
+        # Propagation: the chain of calls from this service down to the origin failure's service.
+        # Only services upstream of the failure (or the failure's own service) can have been reached by it.
+        reached = origin_failure and (entry["service"] == origin_failure["service"]
+                                      or entry["service"] in upstream_of_failure)
+        path = graph.call_path(entry["service"], origin_failure["service"]) if reached else None
+        entry["propagation_path"], entry["propagation_hops"] = path, (len(path) - 1 if path else None)
+    if origin_failure:
+        origin_failure = next(entry for entry in timeline if entry["doc_id"] == origin_failure["doc_id"])
 
-    symptoms = consistent_symptoms(timeline, cause, upstream_of_cause) if cause else []
+    symptoms = consistent_symptoms(timeline, origin_failure, upstream_of_failure) if origin_failure else []
     unexplained = [entry for entry in timeline
-                   if cause and entry["kind"] == "waiting" and entry not in symptoms]
-    observed = sorted({cause["service"], *(entry["service"] for entry in symptoms)}) if cause else []
-    affected = {"observed": observed, "possible": sorted(set(upstream_of_cause) - set(observed))}
+                   if origin_failure and entry["kind"] == "waiting" and entry not in symptoms]
+    observed = (sorted({origin_failure["service"], *(entry["service"] for entry in symptoms)})
+                if origin_failure else [])
+    affected = {"observed": observed, "possible": sorted(set(upstream_of_failure) - set(observed))}
 
-    # Semantic similarity of each log group to the question: evidence and ranking, not the cause.
+    # Semantic similarity of each log group to the question: evidence only, not the failure.
     scores = logs.similarity(question, timeline)
     for entry in timeline:
         entry["similarity"] = scores.get(entry["doc_id"])
 
     # Step 4: similar incidents and accepted ADRs.
-    knowledge = retrieve_knowledge(search, graph, question, service=service, cause=cause, query_mode=query_mode,
-                                   zone=zone, k_incidents=k_incidents, k_adrs=k_adrs, exclude_ids=exclude_ids)
-    uncertainty = assess_uncertainty(knowledge.support, cause, unexplained, is_default, knowledge.hint,
-                                     knowledge.reference)
+    knowledge = retrieve_knowledge(search, graph, question, service=service, origin_failure=origin_failure,
+                                   query_mode=query_mode, zone=zone, k_incidents=k_incidents, k_adrs=k_adrs,
+                                   exclude_ids=exclude_ids)
+    uncertainty = assess_uncertainty(knowledge.support, origin_failure, symptoms, unexplained, is_default,
+                                     knowledge.hint, knowledge.reference)
+    # Proximity of each past incident to today's failure (shown next to the similarity, never combined with it).
+    proximity = {doc["evidence_id"]: (graph.hops_between(doc["root_service"], origin_failure["service"])
+                                      if origin_failure and doc.get("root_service") else None)
+                 for doc, _ in knowledge.incidents}
 
-    return EvidencePackage(question, service, start, end, is_default, upstream, downstream, timeline, cause,
-                           symptoms, unexplained, affected, knowledge, uncertainty)
+    return EvidencePackage(question, service, start, end, is_default, upstream, downstream, timeline,
+                           origin_failure, symptoms, unexplained, affected, knowledge, uncertainty, proximity)
 
 
 def print_package(package):
@@ -260,21 +300,25 @@ def print_package(package):
     window = f"{package.start} -> {package.end}" if package.start else "no logs for these services"
     print(f"Service:  {package.service}   window {window}{'  (default: last hour of logs)' if package.default_window else ''}")
     print(f"Graph:    upstream {package.upstream}   downstream {package.downstream}\n")
-    print(f"Timeline ({len(package.timeline)} log groups; * = candidate cause, sim = similarity to the question):")
+    print(f"Timeline ({len(package.timeline)} log groups; * = origin failure, sim = similarity to the question):")
     for entry in package.timeline:
-        mark = "*" if entry is package.cause else " "
+        mark = "*" if entry is package.origin_failure else " "
         sim = f"{entry['similarity']:.2f}" if entry.get("similarity") is not None else "  - "
-        print(f" {mark} {entry['first_seen'][11:19]}  {entry['kind']:<7} {entry['scope']:<12} x{entry['count']:<3} "
+        print(f" {mark} {entry['first_seen'][11:19]}  {entry['kind']:<7} {entry['scope']:<14} x{entry['count']:<3} "
               f"sim {sim}  {entry['doc_id']:<9} {entry['text'][:55]}")
-    print(f"\nCandidate cause: {package.cause['doc_id'] + '  ' + package.cause['text'] if package.cause else 'none'}")
-    print(f"Explained symptoms: {[e['doc_id'] for e in package.symptoms]}   "
-          f"not explained: {[e['doc_id'] for e in package.unexplained_symptoms]}")
+    failure = package.origin_failure
+    print(f"\nOrigin failure: {failure['doc_id'] + '  ' + failure['text'] if failure else 'none'}")
+    paths = [(e["doc_id"], " -> ".join(e["propagation_path"] or [])) for e in package.symptoms]
+    print(f"Explained symptoms (with path): {paths}")
+    print(f"Not explained: {[e['doc_id'] for e in package.unexplained_symptoms]}   "
+          f"possible second problem: {package.possible_second_problem}")
     print(f"Affected services: observed {package.affected_services['observed']}   "
           f"possible (graph only) {package.affected_services['possible']}")
     k = package.knowledge
     print(f"\nIncidents (started on {k.incident_services}{', widened' if k.widened else ''}):")
     for doc, score in k.incidents:
-        print(f"  {score:.3f}  {doc['evidence_id']:<8} {doc['text'][:70]}")
+        print(f"  {score:.3f}  hops {package.proximity.get(doc['evidence_id'])}  {doc['evidence_id']:<8} "
+              f"{doc['text'][:60]}")
     print("ADRs (accepted, linked by the graph):")
     for doc, score in k.adrs:
         print(f"  {score:.3f}  {doc['doc_id']:<20} {doc['text'][:60]}")

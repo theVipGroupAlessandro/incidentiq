@@ -50,13 +50,13 @@ RANK_ONLY_METHODS = {"hybrid-minilm", "hybrid-bge-small"}
 # selected service or a service it calls, and only accepted ADRs linked to those services.
 #   global+graph  = best 5 distinct evidence ids among the filtered documents
 #   by_type+graph = the real retriever (app.knowledge): 3 incidents + 2 ADRs
-# Queries have no time window, so there is no candidate cause from the logs: the question alone is searched.
+# Queries have no time window, so there is no origin failure from the logs: the question alone is searched.
 MODES = ("global", "by_type")
 GRAPH_MODES = ("global+graph", "by_type+graph")
 
 
 def graph_filter(graph, service):
-    """Filter for documents allowed by the graph: the same rule as retrieve_knowledge without a log cause."""
+    """Filter for documents allowed by the graph: the same rule as retrieve_knowledge without an origin failure."""
     services = {service, *graph.downstream(service)}
     adr_ids = set(graph.accepted_adrs(sorted(services)))
     return lambda d: ((d["kind"] == "incident" and d["root_service"] in services)

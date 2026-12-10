@@ -1,13 +1,17 @@
-"""Step 3 of the investigation: the log timeline and the candidate root cause.
+"""Step 3 of the investigation: the log timeline and the origin failure.
 
 Input: log groups (same shape as app.logs.log_documents) for the candidate services.
 Output: the groups active in the time window, oldest first, each labelled as
   - "waiting": the service reports a problem with ANOTHER internal service it calls (a symptom), or
-  - "own":     the service reports a problem of its own (a possible cause),
-plus the candidate root cause: the earliest REPEATED "own" error (an isolated error, seen once,
+  - "own":     the service reports a problem of its own (a possible origin failure),
+plus the origin failure: the earliest REPEATED "own" error (an isolated error, seen once,
 is more likely background noise), ties broken by the larger count.
 
 This is a rule, not a proof: the language model receives the whole timeline and decides.
+
+Demo from the project root (log fixtures, no database needed):
+  python -m app.timeline --service payment notification order inventory
+      --start 2026-11-09T10:30:00Z --end 2026-11-09T11:30:00Z
 """
 import re
 
@@ -45,7 +49,7 @@ def build_timeline(groups, services, start, end, all_services):
     return timeline
 
 
-def candidate_cause(timeline):
+def find_origin_failure(timeline):
     """Earliest repeated 'own' error; isolated ones (count 1) only if nothing repeats. None if no 'own' error."""
     own = [entry for entry in timeline if entry["kind"] == "own"]
     if not own:
@@ -53,12 +57,12 @@ def candidate_cause(timeline):
     return min(own, key=lambda entry: (entry["count"] < 2, entry["first_seen"], -entry["count"]))
 
 
-def consistent_symptoms(timeline, cause, upstream_of_cause):
-    """'waiting' entries that point at the cause's service or at a service upstream of it:
-    the symptoms that the candidate cause would explain. `upstream_of_cause` comes from the graph."""
-    if cause is None:
+def consistent_symptoms(timeline, origin_failure, upstream_of_failure):
+    """'waiting' entries that point at the origin failure's service or at a service upstream of it:
+    the symptoms that the origin failure would explain. `upstream_of_failure` comes from the graph."""
+    if origin_failure is None:
         return []
-    chain = {cause["service"], *upstream_of_cause}
+    chain = {origin_failure["service"], *upstream_of_failure}
     return [entry for entry in timeline if entry["kind"] == "waiting" and entry["waiting_on"] in chain]
 
 
@@ -68,22 +72,22 @@ def main():
     from app.logs import log_documents
     from data.topology import SERVICES
 
-    parser = argparse.ArgumentParser(description="Show the labelled log timeline and the candidate root cause.")
+    parser = argparse.ArgumentParser(description="Show the labelled log timeline and the origin failure.")
     parser.add_argument("--service", nargs="+", required=True,
                         help="services to look at, e.g. payment notification order inventory")
-    parser.add_argument("--start", required=True, help="window start, e.g. 2026-08-19T13:00:00Z")
+    parser.add_argument("--start", required=True, help="window start, e.g. 2026-11-09T10:30:00Z")
     parser.add_argument("--end", required=True, help="window end")
     args = parser.parse_args()
 
     timeline = build_timeline(log_documents(), args.service, args.start, args.end, SERVICES)
-    cause = candidate_cause(timeline)
+    origin_failure = find_origin_failure(timeline)
     print(f"  {'time':<9}{'label':<8}{'waits on':<13}{'count':<6}message")
     for entry in timeline:
-        mark = "*" if entry is cause else " "
+        mark = "*" if entry is origin_failure else " "
         print(f"{mark} {entry['first_seen'][11:19]}  {entry['kind']:<7} {entry['waiting_on'] or '-':<12} "
               f"x{entry['count']:<4} {entry['text'][:60]}")
-    print(f"\nCandidate cause (*): {cause['doc_id']}  {cause['text']}" if cause
-          else "\nCandidate cause: none (no own error in the window)")
+    print(f"\nOrigin failure (*): {origin_failure['doc_id']}  {origin_failure['text']}" if origin_failure
+          else "\nOrigin failure: none (no own error in the window)")
 
 
 if __name__ == "__main__":

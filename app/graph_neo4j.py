@@ -1,4 +1,4 @@
-"""Service graph in Neo4j: seed it from the data files, and query callers and callees.
+"""Service graph in Neo4j: seed it from the data files, and query callers, callees and paths.
 
 Run from the project root (SSH tunnel open):  python -m app.graph_neo4j
 It seeds the graph, then prints the graph query output for every service and checks it
@@ -13,7 +13,7 @@ import sys
 
 from app.corpus import read_adrs
 from app.db import neo4j_driver
-from app.graph_local import downstream_callees, upstream_callers
+from app.graph_local import call_path, downstream_callees, hops_between, upstream_callers
 from data.topology import CALLS, SERVICES
 
 CONSTRAINTS = [
@@ -90,7 +90,7 @@ def upstream_callers_neo4j(driver, service, max_hops=3):
 
 
 def downstream_callees_neo4j(driver, service, max_hops=3):
-    """What `service` calls within max_hops (where a cause may be): {service: shortest distance}."""
+    """What `service` calls within max_hops (where a failure may be): {service: shortest distance}."""
     _service_exists(driver, service)
     records, _, _ = driver.execute_query(
         f"MATCH (source:Service {{name: $name}}) "
@@ -99,6 +99,35 @@ def downstream_callees_neo4j(driver, service, max_hops=3):
         f"RETURN callee.name AS service, min(length(path)) AS hops ORDER BY hops, service",
         parameters_={"name": service})
     return {record["service"]: record["hops"] for record in records}
+
+
+def call_path_neo4j(driver, caller, callee, max_hops=3):
+    """Shortest chain of calls from `caller` to `callee`: [caller, ..., callee], or None beyond max_hops.
+    With several equally short chains Neo4j returns one of them (it may differ from the Python one)."""
+    _service_exists(driver, caller)
+    _service_exists(driver, callee)
+    if caller == callee:
+        return [caller]
+    records, _, _ = driver.execute_query(
+        f"MATCH (a:Service {{name: $caller}}) MATCH (b:Service {{name: $callee}}) "
+        f"MATCH path = shortestPath((a)-[:CALLS*1..{_hops(max_hops)}]->(b)) "
+        f"RETURN [n IN nodes(path) | n.name] AS path",
+        parameters_={"caller": caller, "callee": callee})
+    return list(records[0]["path"]) if records else None
+
+
+def hops_between_neo4j(driver, a, b, max_hops=3):
+    """Shortest distance between two services ignoring the direction of the calls (proximity), or None."""
+    _service_exists(driver, a)
+    _service_exists(driver, b)
+    if a == b:
+        return 0
+    records, _, _ = driver.execute_query(
+        f"MATCH (a:Service {{name: $a}}) MATCH (b:Service {{name: $b}}) "
+        f"MATCH path = shortestPath((a)-[:CALLS*1..{_hops(max_hops)}]-(b)) "
+        f"RETURN length(path) AS hops",
+        parameters_={"a": a, "b": b})
+    return records[0]["hops"] if records else None
 
 
 def accepted_adrs_neo4j(driver, service):
@@ -136,6 +165,12 @@ class Neo4jGraph:
     def downstream(self, service):
         return downstream_callees_neo4j(self.driver, service, self.max_hops)
 
+    def call_path(self, caller, callee):
+        return call_path_neo4j(self.driver, caller, callee, self.max_hops)
+
+    def hops_between(self, a, b):
+        return hops_between_neo4j(self.driver, a, b, self.max_hops)
+
     def accepted_adrs(self, services=None):
         return accepted_adrs_for_services_neo4j(self.driver, services)
 
@@ -153,6 +188,16 @@ def main():
             mismatches += not ok
             print(f"[{'MATCH' if ok else 'DIFF '}] {service:<13} upstream {up}  downstream {down}  "
                   f"ADRs {accepted_adrs_neo4j(driver, service)}")
+        # Paths: equally short chains may differ, so compare the length and that each step is a real call.
+        for a in SERVICES:
+            for b in SERVICES:
+                path, expected = call_path_neo4j(driver, a, b), call_path(a, b, SERVICES, CALLS)
+                valid = path is None or all(step in CALLS for step in zip(path, path[1:]))
+                same = (path is None) == (expected is None) and (path is None or len(path) == len(expected))
+                near = hops_between_neo4j(driver, a, b) == hops_between(a, b, SERVICES, CALLS)
+                if not (valid and same and near):
+                    mismatches += 1
+                    print(f"[DIFF ] path {a} -> {b}: Neo4j {path}, Python {expected}")
     print("\nNeo4j and Python agree." if not mismatches else f"\n{mismatches} service(s) disagree!")
     sys.exit(1 if mismatches else 0)
 
