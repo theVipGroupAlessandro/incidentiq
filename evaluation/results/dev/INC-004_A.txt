@@ -1,0 +1,260 @@
+INVESTIGATION
+Question: Customers cannot complete checkout
+Selected service: payment
+Time window: 2026-05-30T21:08:00Z -> 2026-05-30T22:08:00Z
+Services the selected one calls (downstream): ['inventory', 'notification', 'order']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0102" type="log group" service="payment" label="own" scope="failure search" count="10" first_seen="2026-05-30T21:18:00.000Z" last_seen="2026-05-30T21:28:23.842Z" similarity_to_question="0.29">
+payment: Authentication to payment-provider.example.com failed: 401 Unauthorized (credentials expired)
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+<evidence id="LOG-0104" type="log group" service="order" label="waiting" waits_on="payment" scope="failure search" count="2" first_seen="2026-05-30T21:19:11.065Z" last_seen="2026-05-30T21:21:28.937Z" similarity_to_question="0.36" path="order -> payment">
+order: 502 Bad Gateway from payment
+</evidence>
+<evidence id="LOG-0114" type="log group" service="order" label="waiting" waits_on="payment" scope="failure search" count="1" first_seen="2026-05-30T21:27:08.193Z" last_seen="2026-05-30T21:27:08.193Z" similarity_to_question="0.43" path="order -> payment">
+order: Timeout calling payment after 3000 ms
+</evidence>
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: INC-002 (api_timeout)
+<evidence id="INC-002" type="incident" root_service="payment" failure_type="api_timeout" similarity="0.60" incident_type="reference">
+Payment timeouts calling payment-provider.example.com. Symptoms: payment requests to payment-provider.example.com timed out and were retried. order reported timeouts and 5xx errors calling payment. Underlying cause: payment-provider.example.com was in an unannounced maintenance window. Mitigation: Waited for the provider to recover; added status-page monitoring.
+</evidence>
+<evidence id="INC-014" type="incident" root_service="payment" failure_type="api_timeout" similarity="0.56" incident_type="same type">
+Payment timeouts calling payment-provider.example.com. Symptoms: payment requests to payment-provider.example.com timed out and were retried. order reported timeouts and 5xx errors calling payment. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. Underlying cause: DNS resolution for payment-provider.example.com failed intermittently. Mitigation: Switched to a secondary DNS resolver and added DNS caching.
+</evidence>
+<evidence id="INC-013" type="incident" root_service="payment" failure_type="db_pool_exhaustion" similarity="0.48" incident_type="different type">
+Payment database connection pool exhausted. Symptoms: payment logged 'Database connection pool exhausted' and requests waited for a free connection. order reported timeouts and 5xx errors calling payment. Underlying cause: A nightly batch job opened connections in parallel with live traffic. Mitigation: Moved the batch job to a separate connection pool.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-004" type="ADR" section="consequences" similarity="0.42">
+Rotation of credentials and certificates (Consequences): Expired credentials should no longer cause outages. A 401 Unauthorized from an external system now points first to the vault: check the expiry date and the last rotation of the credential.
+</evidence>
+<evidence id="ADR-002" type="ADR" section="context" similarity="0.24">
+Timeouts, retries and circuit breakers for external APIs (Context): Calls to external providers (payment provider, warehouse API, tax API, SMTP) had no timeout. When a provider was slow, threads piled up and the slowdown spread to our own services.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['order', 'payment']
+Possible from the graph only (not confirmed): ['gateway', 'inventory', 'notification']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: likely
+
+ALLOWED EVIDENCE IDS
+ADR-002, ADR-004, INC-002, INC-013, INC-014, LOG-0102, LOG-0104, LOG-0114 
+
+{
+  "service": "payment",
+  "window": {
+    "start": "2026-05-30T21:08:00Z",
+    "end": "2026-05-30T22:08:00Z",
+    "default": false
+  },
+  "uncertainty_level": "likely",
+  "uncertainty": "Likely: a similar past incident was found on the same service (INC-002, api_timeout on payment).",
+  "insufficient_evidence": false,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "order",
+      "payment"
+    ],
+    "possible": [
+      "gateway",
+      "inventory",
+      "notification"
+    ]
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0102",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "payment",
+      "count": 10,
+      "first_seen": "2026-05-30T21:18:00.000Z",
+      "last_seen": "2026-05-30T21:28:23.842Z",
+      "text": "payment: Authentication to payment-provider.example.com failed: 401 Unauthorized (credentials expired)",
+      "similarity": 0.29,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "payment"
+      ]
+    },
+    {
+      "id": "LOG-0104",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 2,
+      "first_seen": "2026-05-30T21:19:11.065Z",
+      "last_seen": "2026-05-30T21:21:28.937Z",
+      "text": "order: 502 Bad Gateway from payment",
+      "similarity": 0.36,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "payment"
+      ]
+    },
+    {
+      "id": "LOG-0106",
+      "type": "log group",
+      "role": "other own error",
+      "service": "payment",
+      "count": 3,
+      "first_seen": "2026-05-30T21:20:35.484Z",
+      "last_seen": "2026-05-30T21:25:51.393Z",
+      "text": "payment: Access token refresh failed for payment-provider.example.com: invalid_client",
+      "similarity": 0.35,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "payment"
+      ]
+    },
+    {
+      "id": "LOG-0114",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 1,
+      "first_seen": "2026-05-30T21:27:08.193Z",
+      "last_seen": "2026-05-30T21:27:08.193Z",
+      "text": "order: Timeout calling payment after 3000 ms",
+      "similarity": 0.43,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "payment"
+      ]
+    },
+    {
+      "id": "INC-002",
+      "type": "incident",
+      "role": "reference",
+      "root_service": "payment",
+      "failure_type": "api_timeout",
+      "similarity": 0.6,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-014",
+      "type": "incident",
+      "role": "same type",
+      "root_service": "payment",
+      "failure_type": "api_timeout",
+      "similarity": 0.56,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-013",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "payment",
+      "failure_type": "db_pool_exhaustion",
+      "similarity": 0.48,
+      "proximity_hops": 0
+    },
+    {
+      "id": "ADR-004",
+      "type": "ADR",
+      "role": "rule",
+      "section": "consequences",
+      "similarity": 0.42
+    },
+    {
+      "id": "ADR-002",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.24
+    }
+  ],
+  "likely_origin_failure": "401 Unauthorized on payment",
+  "hypotheses": [
+    {
+      "statement": "The failure: payment reported 401 Unauthorized errors from payment-provider.example.com (credentials expired) as the origin failure. This matches the reference incident INC-002 (api_timeout) and the same-type incident INC-014 (api_timeout) with 60% and 56% similarity respectively.",
+      "evidence_ids": [
+        "LOG-0102"
+      ]
+    },
+    {
+      "statement": "The propagation: The failure reached order via the chain order -> payment. This explains the 502 Bad Gateway and timeout errors in order logs (LOG-0104 and LOG-0114).",
+      "evidence_ids": [
+        "LOG-0102",
+        "LOG-0104",
+        "LOG-0114"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check if payment-provider.example.com credentials expired by verifying the vault's credential expiry date and last rotation time (as per ADR-004).",
+      "evidence_ids": [
+        "LOG-0102"
+      ]
+    },
+    {
+      "statement": "Check the order service logs for the sequence of 502 Bad Gateway and timeout errors to confirm the propagation order (LOG-0104 and LOG-0114).",
+      "evidence_ids": [
+        "LOG-0104",
+        "LOG-0114"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-002 was caused by payment-provider.example.com being in an unannounced maintenance window; check if this happened today (but note: this is a different underlying cause than today's 401).",
+      "evidence_ids": [
+        "INC-002"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "ADR-004 requires that expired credentials should no longer cause outages; check if the vault's credential expiry date and last rotation time were updated today.",
+      "evidence_ids": [
+        "ADR-004"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "If none of these underlying causes is confirmed, check for the first_seen time of the 401 Unauthorized error (LOG-0102) to see what changed just before the failure started.",
+      "evidence_ids": [
+        "LOG-0102"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "ADR-004",
+    "INC-002",
+    "LOG-0102",
+    "LOG-0104",
+    "LOG-0114"
+  ],
+  "check": {
+    "valid": true,
+    "errors": [],
+    "form": [
+      "the reference incident INC-002 is named in the hypotheses but not among their evidence_ids",
+      "leads: the ADR lead 'ADR-004 requires that expired credentials should no longer c' does not say 'check whether'",
+      "leads: no 'alternative' lead, although INC-013 are incidents of a different type"
+    ]
+  },
+  "model": "qwen3:4b",
+  "seconds": 269.7,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2291,
+    "prompt_s": 47.6,
+    "answer_tokens": 579,
+    "answer_s": 221.7,
+    "total_s": 269.6
+  }
+}

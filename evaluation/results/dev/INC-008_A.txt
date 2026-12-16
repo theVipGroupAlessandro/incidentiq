@@ -1,0 +1,201 @@
+INVESTIGATION
+Question: Customers cannot use the online shop
+Selected service: gateway
+Time window: 2026-07-05T17:52:00Z -> 2026-07-05T18:52:00Z
+Services the selected one calls (downstream): ['inventory', 'notification', 'order', 'payment']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0206" type="log group" service="gateway" label="own" scope="failure search" count="9" first_seen="2026-07-05T18:02:00.000Z" last_seen="2026-07-05T18:35:46.706Z" similarity_to_question="0.13">
+gateway: Authentication to auth-server.example.com failed: 401 Unauthorized (credentials expired)
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+none
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: none (no past incident explains this failure)
+<evidence id="INC-004" type="incident" root_service="payment" service="other service" failure_type="auth_failure" similarity="0.57">
+Payment authentication failures towards payment-provider.example.com. Symptoms: payment received 401 Unauthorized responses from payment-provider.example.com. order reported timeouts and 5xx errors calling payment. Underlying cause: API credentials for payment-provider.example.com expired and were not rotated. Mitigation: Rotated the credentials and added an expiry alert.
+</evidence>
+<evidence id="INC-016" type="incident" root_service="inventory" service="other service" failure_type="auth_failure" similarity="0.55">
+Inventory authentication failures towards warehouse-api.example.com. Symptoms: inventory received 401 Unauthorized responses from warehouse-api.example.com. Customers received 504 Gateway Timeout errors from the gateway. order reported timeouts and 5xx errors calling inventory. Underlying cause: Clock drift on inventory hosts made tokens appear expired. Mitigation: Fixed NTP synchronisation on the hosts.
+</evidence>
+<evidence id="INC-020" type="incident" root_service="order" service="other service" failure_type="auth_failure" similarity="0.49">
+Order authentication failures towards tax-api.example.com. Symptoms: order received 401 Unauthorized responses from tax-api.example.com. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. Underlying cause: The client secret for tax-api.example.com was revoked by mistake. Mitigation: Issued a new secret and restricted who can revoke secrets.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-004" type="ADR" section="consequences" similarity="0.46">
+Rotation of credentials and certificates (Consequences): Expired credentials should no longer cause outages. A 401 Unauthorized from an external system now points first to the vault: check the expiry date and the last rotation of the credential.
+</evidence>
+<evidence id="ADR-002" type="ADR" section="context" similarity="0.21">
+Timeouts, retries and circuit breakers for external APIs (Context): Calls to external providers (payment provider, warehouse API, tax API, SMTP) had no timeout. When a provider was slow, threads piled up and the slowdown spread to our own services.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['gateway']
+Possible from the graph only (not confirmed): []
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: unknown
+
+ALLOWED EVIDENCE IDS
+ADR-002, ADR-004, INC-004, INC-016, INC-020, LOG-0206 
+
+{
+  "service": "gateway",
+  "window": {
+    "start": "2026-07-05T17:52:00Z",
+    "end": "2026-07-05T18:52:00Z",
+    "default": false
+  },
+  "uncertainty_level": "unknown",
+  "uncertainty": "Unknown: no similar past incident: the failure is not explained by known precedents; a similar failure happened on another service (INC-004 on payment): a hint where to look, not a known explanation; no symptom is explained by the origin failure: the propagation could not be reconstructed.",
+  "insufficient_evidence": true,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "gateway"
+    ],
+    "possible": []
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0206",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "gateway",
+      "count": 9,
+      "first_seen": "2026-07-05T18:02:00.000Z",
+      "last_seen": "2026-07-05T18:35:46.706Z",
+      "text": "gateway: Authentication to auth-server.example.com failed: 401 Unauthorized (credentials expired)",
+      "similarity": 0.13,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "gateway"
+      ]
+    },
+    {
+      "id": "LOG-0207",
+      "type": "log group",
+      "role": "other own error",
+      "service": "gateway",
+      "count": 4,
+      "first_seen": "2026-07-05T18:04:04.353Z",
+      "last_seen": "2026-07-05T18:21:07.267Z",
+      "text": "gateway: Access token refresh failed for auth-server.example.com: invalid_client",
+      "similarity": 0.19,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "gateway"
+      ]
+    },
+    {
+      "id": "INC-004",
+      "type": "incident",
+      "role": "other service",
+      "root_service": "payment",
+      "failure_type": "auth_failure",
+      "similarity": 0.57,
+      "proximity_hops": 2
+    },
+    {
+      "id": "INC-016",
+      "type": "incident",
+      "role": "other service",
+      "root_service": "inventory",
+      "failure_type": "auth_failure",
+      "similarity": 0.55,
+      "proximity_hops": 1
+    },
+    {
+      "id": "INC-020",
+      "type": "incident",
+      "role": "other service",
+      "root_service": "order",
+      "failure_type": "auth_failure",
+      "similarity": 0.49,
+      "proximity_hops": 1
+    },
+    {
+      "id": "ADR-004",
+      "type": "ADR",
+      "role": "rule",
+      "section": "consequences",
+      "similarity": 0.46
+    },
+    {
+      "id": "ADR-002",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.21
+    }
+  ],
+  "likely_origin_failure": "auth_failure on gateway",
+  "hypotheses": [
+    {
+      "statement": "The origin failure is an auth_failure on gateway, as seen in the LOG-0206 log group with 9 repeated errors of 401 Unauthorized responses from auth-server.example.com (credentials expired).",
+      "evidence_ids": [
+        "LOG-0206"
+      ]
+    },
+    {
+      "statement": "The propagation could not be reconstructed because no symptoms were explained by the origin failure.",
+      "evidence_ids": []
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check if the auth_failure on gateway persists after rotating the credentials for auth-server.example.com, as in INC-004.",
+      "evidence_ids": [
+        "LOG-0206"
+      ]
+    },
+    {
+      "statement": "Check if the auth_failure on gateway causes 504 Gateway Timeout errors in the gateway logs, as in INC-016.",
+      "evidence_ids": [
+        "LOG-0206"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-004 was caused by API credentials for payment-provider.example.com expiring and not being rotated: check whether the credentials for auth-server.example.com expired and were not rotated today. INC-016 was caused by clock drift on inventory hosts: check whether the clock on gateway hosts is synchronized. INC-020 was caused by a revoked client secret for tax-api.example.com: check whether the client secret for auth-server.example.com was revoked by mistake. If none of these underlying causes is confirmed, check for the first_seen time of the ORIGIN FAILURE log (2026-07-05T18:02:00.000Z) to see what changed just before the failure started.",
+      "evidence_ids": [
+        "INC-004",
+        "INC-016",
+        "INC-020"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "INC-004",
+    "INC-016",
+    "INC-020",
+    "LOG-0206"
+  ],
+  "check": {
+    "valid": false,
+    "errors": [
+      "hypotheses: 'The propagation could not be reconstructed because no sympto' cites no evidence",
+      "leads: a 'why' lead uses INC-004, which does not explain this failure",
+      "leads: a 'why' lead uses INC-016, which does not explain this failure",
+      "leads: a 'why' lead uses INC-020, which does not explain this failure"
+    ],
+    "form": []
+  },
+  "model": "qwen3:4b",
+  "seconds": 188.2,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2016,
+    "prompt_s": 35.4,
+    "answer_tokens": 433,
+    "answer_s": 152.4,
+    "total_s": 188.2
+  }
+}

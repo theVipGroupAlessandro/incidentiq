@@ -1,0 +1,279 @@
+INVESTIGATION
+Question: Customers cannot place orders
+Selected service: order
+Time window: 2026-09-15T10:00:00Z -> 2026-09-15T11:00:00Z
+Services the selected one calls (downstream): ['inventory', 'notification', 'payment']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0394" type="log group" service="inventory" label="own" scope="failure search" count="11" first_seen="2026-09-15T10:10:00.000Z" last_seen="2026-09-15T10:37:57.863Z" similarity_to_question="0.23">
+inventory: Authentication to warehouse-api.example.com failed: 401 Unauthorized (credentials expired)
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+<evidence id="LOG-0396" type="log group" service="order" label="waiting" waits_on="inventory" scope="failure search" count="3" first_seen="2026-09-15T10:10:13.888Z" last_seen="2026-09-15T10:36:08.550Z" similarity_to_question="0.45" path="order -> inventory">
+order: Timeout calling inventory after 5000 ms
+</evidence>
+<evidence id="LOG-0401" type="log group" service="gateway" label="waiting" waits_on="inventory" scope="impact only" count="3" first_seen="2026-09-15T10:18:00.888Z" last_seen="2026-09-15T10:29:20.448Z" similarity_to_question="0.30" path="gateway -> inventory">
+gateway: 504 Gateway Timeout: upstream inventory did not respond
+</evidence>
+<evidence id="LOG-0406" type="log group" service="order" label="waiting" waits_on="inventory" scope="failure search" count="1" first_seen="2026-09-15T10:22:35.279Z" last_seen="2026-09-15T10:22:35.279Z" similarity_to_question="0.42" path="order -> inventory">
+order: 502 Bad Gateway from inventory
+</evidence>
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: INC-010 (api_timeout)
+<evidence id="INC-010" type="incident" root_service="inventory" failure_type="api_timeout" similarity="0.70" incident_type="reference">
+Inventory timeouts calling warehouse-api.example.com. Symptoms: inventory requests to warehouse-api.example.com timed out and were retried. Customers received 504 Gateway Timeout errors from the gateway. order reported timeouts and 5xx errors calling inventory. notification reported timeouts and 5xx errors calling order. Underlying cause: warehouse-api.example.com rate-limited our requests after we exceeded our daily quota. Mitigation: Requested a higher quota and added quota usage alerts.
+</evidence>
+<evidence id="INC-009" type="incident" root_service="inventory" failure_type="db_pool_exhaustion" similarity="0.46" incident_type="different type">
+Inventory database connection pool exhausted. Symptoms: inventory logged 'Database connection pool exhausted' and requests waited for a free connection. Customers received 504 Gateway Timeout errors from the gateway. order reported timeouts and 5xx errors calling inventory. Underlying cause: A connection leak introduced in the latest release: connections were not returned to the pool. Mitigation: Rolled back the release and fixed the leak.
+</evidence>
+<evidence id="INC-015" type="incident" root_service="inventory" failure_type="memory_exhaustion" similarity="0.40" incident_type="different type">
+Inventory out of memory. Symptoms: inventory threw OutOfMemoryError and its container was restarted repeatedly. Customers received 504 Gateway Timeout errors from the gateway. order reported timeouts and 5xx errors calling inventory. Underlying cause: The heap limit was too small after a framework upgrade increased memory usage. Mitigation: Raised the heap and container memory limits.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-004" type="ADR" section="consequences" similarity="0.45">
+Rotation of credentials and certificates (Consequences): Expired credentials should no longer cause outages. A 401 Unauthorized from an external system now points first to the vault: check the expiry date and the last rotation of the credential.
+</evidence>
+<evidence id="ADR-002" type="ADR" section="context" similarity="0.29">
+Timeouts, retries and circuit breakers for external APIs (Context): Calls to external providers (payment provider, warehouse API, tax API, SMTP) had no timeout. When a provider was slow, threads piled up and the slowdown spread to our own services.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['gateway', 'inventory', 'order']
+Possible from the graph only (not confirmed): ['notification', 'payment']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: likely
+
+ALLOWED EVIDENCE IDS
+ADR-002, ADR-004, INC-009, INC-010, INC-015, LOG-0394, LOG-0396, LOG-0401, LOG-0406 
+
+{
+  "service": "order",
+  "window": {
+    "start": "2026-09-15T10:00:00Z",
+    "end": "2026-09-15T11:00:00Z",
+    "default": false
+  },
+  "uncertainty_level": "likely",
+  "uncertainty": "Likely: a similar past incident was found on the same service (INC-010, api_timeout on inventory).",
+  "insufficient_evidence": false,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "gateway",
+      "inventory",
+      "order"
+    ],
+    "possible": [
+      "notification",
+      "payment"
+    ]
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0394",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "inventory",
+      "count": 11,
+      "first_seen": "2026-09-15T10:10:00.000Z",
+      "last_seen": "2026-09-15T10:37:57.863Z",
+      "text": "inventory: Authentication to warehouse-api.example.com failed: 401 Unauthorized (credentials expired)",
+      "similarity": 0.23,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "inventory"
+      ]
+    },
+    {
+      "id": "LOG-0395",
+      "type": "log group",
+      "role": "other own error",
+      "service": "inventory",
+      "count": 4,
+      "first_seen": "2026-09-15T10:10:11.084Z",
+      "last_seen": "2026-09-15T10:35:42.075Z",
+      "text": "inventory: Access token refresh failed for warehouse-api.example.com: invalid_client",
+      "similarity": 0.28,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "inventory"
+      ]
+    },
+    {
+      "id": "LOG-0396",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 3,
+      "first_seen": "2026-09-15T10:10:13.888Z",
+      "last_seen": "2026-09-15T10:36:08.550Z",
+      "text": "order: Timeout calling inventory after 5000 ms",
+      "similarity": 0.45,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "inventory"
+      ]
+    },
+    {
+      "id": "LOG-0401",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "gateway",
+      "count": 3,
+      "first_seen": "2026-09-15T10:18:00.888Z",
+      "last_seen": "2026-09-15T10:29:20.448Z",
+      "text": "gateway: 504 Gateway Timeout: upstream inventory did not respond",
+      "similarity": 0.3,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "gateway",
+        "inventory"
+      ]
+    },
+    {
+      "id": "LOG-0406",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 1,
+      "first_seen": "2026-09-15T10:22:35.279Z",
+      "last_seen": "2026-09-15T10:22:35.279Z",
+      "text": "order: 502 Bad Gateway from inventory",
+      "similarity": 0.42,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "inventory"
+      ]
+    },
+    {
+      "id": "INC-010",
+      "type": "incident",
+      "role": "reference",
+      "root_service": "inventory",
+      "failure_type": "api_timeout",
+      "similarity": 0.7,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-009",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "inventory",
+      "failure_type": "db_pool_exhaustion",
+      "similarity": 0.46,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-015",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "inventory",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.4,
+      "proximity_hops": 0
+    },
+    {
+      "id": "ADR-004",
+      "type": "ADR",
+      "role": "rule",
+      "section": "consequences",
+      "similarity": 0.45
+    },
+    {
+      "id": "ADR-002",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.29
+    }
+  ],
+  "likely_origin_failure": "Authentication to warehouse-api.example.com failed: 401 Unauthorized (credentials expired) on inventory",
+  "hypotheses": [
+    {
+      "statement": "The origin failure is an authentication failure to warehouse-api.example.com (401 Unauthorized) on inventory, as seen in the logs. This failure is similar to the reference incident INC-010 (api_timeout) with a similarity of 0.70, and there are no same-type incidents with high similarity.",
+      "evidence_ids": [
+        "LOG-0394"
+      ]
+    },
+    {
+      "statement": "The failure propagated to order via timeout calls (5000 ms timeout) and to gateway via 504 Gateway Timeout errors. The path from order to inventory shows the failure reached order first, then gateway. The symptom of 502 Bad Gateway from inventory was observed but is likely a consequence of the timeout propagation.",
+      "evidence_ids": [
+        "LOG-0396",
+        "LOG-0401",
+        "LOG-0406"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check if the warehouse-api.example.com credentials expired by verifying the vault expiry date and rotation logs around 2026-09-15T10:10:00Z to confirm the 401 Unauthorized error was due to expired credentials.",
+      "evidence_ids": [
+        "LOG-0394"
+      ]
+    },
+    {
+      "statement": "Verify the sequence of symptom appearance: check if order timeouts (LOG-0396) occurred before gateway timeouts (LOG-0401) to confirm the propagation path order.",
+      "evidence_ids": [
+        "LOG-0396",
+        "LOG-0401"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-010 was caused by warehouse-api.example.com rate-limited our requests after exceeding the daily quota. Check whether the warehouse-api.example.com quota was exceeded today (2026-09-15).",
+      "evidence_ids": [
+        "INC-010"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "ADR-004 requires that expired credentials should no longer cause outages. Check whether the vault expiry date and rotation logs were updated around 2026-09-15T10:10:00Z to ensure credentials were not expired.",
+      "evidence_ids": [
+        "ADR-004"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "If none of the above underlying causes is confirmed, check for the first occurrence of the origin failure (LOG-0394) around 2026-09-15T10:10:00Z to see what changed just before the failure started.",
+      "evidence_ids": [
+        "LOG-0394"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "ADR-004",
+    "INC-010",
+    "LOG-0394",
+    "LOG-0396",
+    "LOG-0401",
+    "LOG-0406"
+  ],
+  "check": {
+    "valid": true,
+    "errors": [],
+    "form": [
+      "the reference incident INC-010 is named in the hypotheses but not among their evidence_ids",
+      "leads: no 'alternative' lead, although INC-009, INC-015 are incidents of a different type"
+    ]
+  },
+  "model": "qwen3:4b",
+  "seconds": 320.9,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2455,
+    "prompt_s": 59.6,
+    "answer_tokens": 676,
+    "answer_s": 261.1,
+    "total_s": 320.9
+  }
+}

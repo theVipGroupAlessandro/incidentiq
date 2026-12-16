@@ -1,0 +1,324 @@
+INVESTIGATION
+Question: Customers cannot see product availability
+Selected service: inventory
+Time window: 2026-10-03T08:10:00Z -> 2026-10-03T09:10:00Z
+Services the selected one calls (downstream): ['notification', 'order', 'payment']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0467" type="log group" service="notification" label="own" scope="failure search" count="14" first_seen="2026-10-03T08:20:00.000Z" last_seen="2026-10-03T08:36:39.388Z" similarity_to_question="0.23">
+notification: Request to smtp.example.com timed out after 3000 ms
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+<evidence id="LOG-0468" type="log group" service="order" label="waiting" waits_on="notification" scope="failure search" count="4" first_seen="2026-10-03T08:20:30.410Z" last_seen="2026-10-03T08:35:56.915Z" similarity_to_question="0.26" path="order -> notification">
+order: Timeout calling notification after 5000 ms
+</evidence>
+<evidence id="LOG-0470" type="log group" service="order" label="waiting" waits_on="notification" scope="failure search" count="4" first_seen="2026-10-03T08:20:37.874Z" last_seen="2026-10-03T08:29:11.882Z" similarity_to_question="0.19" path="order -> notification">
+order: 502 Bad Gateway from notification
+</evidence>
+<evidence id="LOG-0475" type="log group" service="inventory" label="waiting" waits_on="notification" scope="failure search" count="3" first_seen="2026-10-03T08:22:26.348Z" last_seen="2026-10-03T08:36:24.817Z" similarity_to_question="0.28" path="inventory -> notification">
+inventory: 502 Bad Gateway from notification
+</evidence>
+<evidence id="LOG-0478" type="log group" service="inventory" label="waiting" waits_on="notification" scope="failure search" count="2" first_seen="2026-10-03T08:25:45.241Z" last_seen="2026-10-03T08:36:12.573Z" similarity_to_question="0.34" path="inventory -> notification">
+inventory: Timeout calling notification after 5000 ms
+</evidence>
+<evidence id="LOG-0485" type="log group" service="payment" label="waiting" waits_on="notification" scope="failure search" count="3" first_seen="2026-10-03T08:28:32.580Z" last_seen="2026-10-03T08:32:11.288Z" similarity_to_question="0.23" path="payment -> notification">
+payment: Timeout calling notification after 3000 ms
+</evidence>
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: INC-006 (api_timeout)
+<evidence id="INC-006" type="incident" root_service="notification" failure_type="api_timeout" similarity="0.73" incident_type="reference">
+Notification timeouts calling smtp.example.com. Symptoms: notification requests to smtp.example.com timed out and were retried. Underlying cause: High network latency between our data centre and smtp.example.com. Mitigation: Network team rerouted traffic; added latency alerts.
+</evidence>
+<evidence id="INC-012" type="incident" root_service="notification" failure_type="auth_failure" similarity="0.50" incident_type="different type">
+Notification authentication failures towards smtp.example.com. Symptoms: notification received 401 Unauthorized responses from smtp.example.com. Underlying cause: The token signing key was rotated without updating notification. Mitigation: Deployed the new key and documented the rotation procedure.
+</evidence>
+<evidence id="INC-007" type="incident" root_service="notification" failure_type="memory_exhaustion" similarity="0.38" incident_type="different type">
+Notification out of memory. Symptoms: notification threw OutOfMemoryError and its container was restarted repeatedly. Underlying cause: A large export loaded the whole dataset into memory. Mitigation: Changed the export to stream data in chunks.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-002" type="ADR" section="context" similarity="0.42">
+Timeouts, retries and circuit breakers for external APIs (Context): Calls to external providers (payment provider, warehouse API, tax API, SMTP) had no timeout. When a provider was slow, threads piled up and the slowdown spread to our own services.
+</evidence>
+<evidence id="ADR-001" type="ADR" section="consequences" similarity="0.29">
+Database connection pool limits (Consequences): A single service can no longer exhaust the whole database. Under heavy load a service fails fast with "connection pool exhausted" instead of hanging, so its callers see timeouts and 5xx errors. Pool size changes must go through review.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['inventory', 'notification', 'order', 'payment']
+Possible from the graph only (not confirmed): ['gateway']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: likely
+
+ALLOWED EVIDENCE IDS
+ADR-001, ADR-002, INC-006, INC-007, INC-012, LOG-0467, LOG-0468, LOG-0470, LOG-0475, LOG-0478, LOG-0485 
+
+{
+  "service": "inventory",
+  "window": {
+    "start": "2026-10-03T08:10:00Z",
+    "end": "2026-10-03T09:10:00Z",
+    "default": false
+  },
+  "uncertainty_level": "likely",
+  "uncertainty": "Likely: a similar past incident was found on the same service (INC-006, api_timeout on notification).",
+  "insufficient_evidence": false,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "inventory",
+      "notification",
+      "order",
+      "payment"
+    ],
+    "possible": [
+      "gateway"
+    ]
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0467",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "notification",
+      "count": 14,
+      "first_seen": "2026-10-03T08:20:00.000Z",
+      "last_seen": "2026-10-03T08:36:39.388Z",
+      "text": "notification: Request to smtp.example.com timed out after 3000 ms",
+      "similarity": 0.23,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "notification"
+      ]
+    },
+    {
+      "id": "LOG-0468",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 4,
+      "first_seen": "2026-10-03T08:20:30.410Z",
+      "last_seen": "2026-10-03T08:35:56.915Z",
+      "text": "order: Timeout calling notification after 5000 ms",
+      "similarity": 0.26,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "notification"
+      ]
+    },
+    {
+      "id": "LOG-0470",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 4,
+      "first_seen": "2026-10-03T08:20:37.874Z",
+      "last_seen": "2026-10-03T08:29:11.882Z",
+      "text": "order: 502 Bad Gateway from notification",
+      "similarity": 0.19,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "notification"
+      ]
+    },
+    {
+      "id": "LOG-0475",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "inventory",
+      "count": 3,
+      "first_seen": "2026-10-03T08:22:26.348Z",
+      "last_seen": "2026-10-03T08:36:24.817Z",
+      "text": "inventory: 502 Bad Gateway from notification",
+      "similarity": 0.28,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "inventory",
+        "notification"
+      ]
+    },
+    {
+      "id": "LOG-0478",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "inventory",
+      "count": 2,
+      "first_seen": "2026-10-03T08:25:45.241Z",
+      "last_seen": "2026-10-03T08:36:12.573Z",
+      "text": "inventory: Timeout calling notification after 5000 ms",
+      "similarity": 0.34,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "inventory",
+        "notification"
+      ]
+    },
+    {
+      "id": "LOG-0485",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "payment",
+      "count": 3,
+      "first_seen": "2026-10-03T08:28:32.580Z",
+      "last_seen": "2026-10-03T08:32:11.288Z",
+      "text": "payment: Timeout calling notification after 3000 ms",
+      "similarity": 0.23,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "payment",
+        "notification"
+      ]
+    },
+    {
+      "id": "LOG-0499",
+      "type": "log group",
+      "role": "other own error",
+      "service": "gateway",
+      "count": 1,
+      "first_seen": "2026-10-03T08:43:44.902Z",
+      "last_seen": "2026-10-03T08:43:44.902Z",
+      "text": "gateway: Malformed JSON in request body from client <ip>",
+      "similarity": 0.06,
+      "propagation_hops": 2,
+      "propagation_path": [
+        "gateway",
+        "inventory",
+        "notification"
+      ]
+    },
+    {
+      "id": "INC-006",
+      "type": "incident",
+      "role": "reference",
+      "root_service": "notification",
+      "failure_type": "api_timeout",
+      "similarity": 0.73,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-012",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "notification",
+      "failure_type": "auth_failure",
+      "similarity": 0.5,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-007",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "notification",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.38,
+      "proximity_hops": 0
+    },
+    {
+      "id": "ADR-002",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.42
+    },
+    {
+      "id": "ADR-001",
+      "type": "ADR",
+      "role": "rule",
+      "section": "consequences",
+      "similarity": 0.29
+    }
+  ],
+  "likely_origin_failure": "Timeout on notification",
+  "hypotheses": [
+    {
+      "statement": "The origin failure is a timeout on notification (as seen in LOG-0467). This is the same type as reference incident INC-006 (api_timeout) and same-type incidents INC-007 and INC-012.",
+      "evidence_ids": [
+        "LOG-0467",
+        "INC-006"
+      ]
+    },
+    {
+      "statement": "The failure propagated to order, inventory, and payment via the chain: order -> notification, inventory -> notification, payment -> notification. Each symptom shows the failure reached the service through notification's timeout.",
+      "evidence_ids": [
+        "LOG-0468",
+        "LOG-0470",
+        "LOG-0475",
+        "LOG-0478",
+        "LOG-0485"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check if notification's timeout was caused by high network latency (as in INC-006) by looking at network latency metrics between the data centre and smtp.example.com during the window.",
+      "evidence_ids": [
+        "LOG-0467"
+      ]
+    },
+    {
+      "statement": "Verify the order of symptom appearance by checking the timestamps of the timeout logs for each service to confirm the propagation order.",
+      "evidence_ids": [
+        "LOG-0468",
+        "LOG-0470",
+        "LOG-0475",
+        "LOG-0478",
+        "LOG-0485"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-006 was caused by high network latency between the data centre and smtp.example.com: check whether high network latency happened today. If none of these underlying causes is confirmed, check for the first_seen time of the origin failure (LOG-0467) to see what changed just before the failure started.",
+      "evidence_ids": [
+        "INC-006"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "ADR-002 requires timeouts for external APIs: check whether timeouts were implemented for notification's calls to smtp.example.com. If none of these underlying causes is confirmed, check for the first_seen time of the origin failure (LOG-0467) to see what changed just before the failure started.",
+      "evidence_ids": [
+        "ADR-002"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "ADR-002",
+    "INC-006",
+    "LOG-0467",
+    "LOG-0468",
+    "LOG-0470",
+    "LOG-0475",
+    "LOG-0478",
+    "LOG-0485"
+  ],
+  "check": {
+    "valid": false,
+    "errors": [
+      "hypotheses: presents INC-012 as api_timeout, but it is auth_failure",
+      "hypotheses: presents INC-007 as api_timeout, but it is memory_exhaustion"
+    ],
+    "form": [
+      "recommended_checks: 'Check if notification's timeout was caused by high network l' uses an underlying cause: it belongs in the 'why' leads",
+      "leads: no 'alternative' lead, although INC-007, INC-012 are incidents of a different type",
+      "leads: the last 'why' lead is not the open lead ('If none of ...')"
+    ]
+  },
+  "model": "qwen3:4b",
+  "seconds": 297.6,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2623,
+    "prompt_s": 63.7,
+    "answer_tokens": 571,
+    "answer_s": 233.7,
+    "total_s": 297.6
+  }
+}

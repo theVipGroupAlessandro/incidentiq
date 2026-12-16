@@ -204,10 +204,11 @@ def test_hypotheses_must_cite_the_failure_and_the_reference_and_be_two(package):
     answer["hypotheses"] = [{"statement": "something broke", "evidence_ids": [package.symptoms[0]["doc_id"]]}]
     answer["recommended_checks"].append({"statement": "see the reference", "evidence_ids": [reference]})
     errors, form = check_answer(answer, package)
-    # cited only in a check is not enough (limit of 8/12 fixed on 10/12)
-    assert any("origin failure" in p and "hypotheses" in p for p in errors)
-    assert any("reference incident" in p and "hypotheses" in p for p in errors)
-    assert form == ["1 hypotheses instead of two (the failure, the propagation)"]
+    # cited only in a check is not enough (10/12); missing from the hypotheses is a missing part: form (11/12)
+    assert errors == []
+    assert any("origin failure" in p and "not cited in the hypotheses" in p for p in form)
+    assert any("reference incident" in p and "not cited in the hypotheses" in p for p in form)
+    assert "1 hypotheses instead of two (the failure, the propagation)" in form
 
 
 def test_checks_as_plain_strings_are_reported_not_crashed(package):
@@ -347,7 +348,9 @@ def test_an_alternative_lead_uses_only_the_failure_of_a_different_type_incident(
     assert check_answer(answer, package) == ([], [])
     answer["leads"][-1]["statement"] = f"{other} was caused by provider maintenance: check whether it happened today"
     errors, form = check_answer(answer, package)
-    assert any("underlying cause" in p for p in errors) and any("does not start with" in p for p in form)
+    # breaks rule 6 but says nothing false: form (criterion of 11/12)
+    assert errors == []
+    assert any("underlying cause" in p for p in form) and any("does not start with" in p for p in form)
 
 
 def test_form_problems_do_not_make_the_answer_invalid(package):
@@ -399,3 +402,41 @@ def test_a_reference_named_in_the_text_but_not_cited_is_a_form_problem(package):
                                "evidence_ids": [package.origin_failure["doc_id"]]}
     errors, form = check_answer(answer, package)
     assert errors == [] and any("named in the hypotheses but not among their evidence_ids" in p for p in form)
+
+
+def test_an_incident_presented_with_the_wrong_failure_is_an_error(package):
+    # the 10/12 smoke test: "check for auth_failure on notification, as in INC-012 and INC-007" (memory_exhaustion)
+    from app.llm import _incident_types
+    types = _incident_types(package)
+    incidents = {doc["evidence_id"]: doc["failure_type"] for doc, _ in package.knowledge.incidents}
+    other = different_type_incident(package)
+    reference = package.knowledge.reference["evidence_id"]
+    wrong_failure = incidents[reference]          # the reference's failure, not the other incident's
+    assert wrong_failure != incidents[other]
+    answer = good_answer(package)
+    assert check_answer(answer, package)[0] == []
+    answer["leads"].append({"kind": "alternative", "statement": f"If the pool exhaustion on payment is not "
+                            f"confirmed, check for {wrong_failure} on payment, as in {other}",
+                            "evidence_ids": [other]})
+    errors, _ = check_answer(answer, package)
+    assert any(f"presents {other} as {wrong_failure}" in p for p in errors)
+    assert types[other] == "different type"
+
+
+def test_a_sentence_that_names_no_failure_type_is_not_judged(package):
+    from app.llm import _wrong_incident_types
+    reference = package.knowledge.reference["evidence_id"]
+    assert _wrong_incident_types(f"This matches {reference} on payment", package) == []
+
+
+def test_a_required_id_missing_from_the_hypotheses_is_a_form_problem(package):
+    # missing part, nothing false (criterion of 11/12); a hypothesis citing nothing stays an error
+    reference = package.knowledge.reference["evidence_id"]
+    answer = good_answer(package)
+    answer["hypotheses"][0] = {"statement": "the pool of payment is exhausted",
+                               "evidence_ids": [package.origin_failure["doc_id"]]}
+    errors, form = check_answer(answer, package)
+    assert errors == [] and any(f"reference incident {reference} is not cited" in p for p in form)
+    answer["hypotheses"][1]["evidence_ids"] = []
+    errors, _ = check_answer(answer, package)
+    assert any("cites no evidence" in p for p in errors)

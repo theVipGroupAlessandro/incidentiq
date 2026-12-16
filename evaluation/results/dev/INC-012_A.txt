@@ -1,0 +1,218 @@
+INVESTIGATION
+Question: Customers do not receive order confirmation emails
+Selected service: notification
+Time window: 2026-08-10T07:23:00Z -> 2026-08-10T08:23:00Z
+Services the selected one calls (downstream): ['inventory', 'order', 'payment']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0304" type="log group" service="notification" label="own" scope="failure search" count="4" first_seen="2026-08-10T07:33:00.000Z" last_seen="2026-08-10T07:52:39.374Z" similarity_to_question="0.32">
+notification: Authentication to smtp.example.com failed: 401 Unauthorized (credentials expired)
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+none
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: INC-006 (api_timeout)
+<evidence id="INC-006" type="incident" root_service="notification" failure_type="api_timeout" similarity="0.52" incident_type="reference">
+Notification timeouts calling smtp.example.com. Symptoms: notification requests to smtp.example.com timed out and were retried. Underlying cause: High network latency between our data centre and smtp.example.com. Mitigation: Network team rerouted traffic; added latency alerts.
+</evidence>
+<evidence id="INC-018" type="incident" root_service="notification" failure_type="api_timeout" similarity="0.49" incident_type="same type">
+Notification timeouts calling smtp.example.com. Symptoms: notification requests to smtp.example.com timed out and were retried. inventory reported timeouts and 5xx errors calling notification. order reported timeouts and 5xx errors calling notification. payment reported timeouts and 5xx errors calling notification. Underlying cause: Regional outage at smtp.example.com. Mitigation: Failed over to the provider's secondary region.
+</evidence>
+<evidence id="INC-007" type="incident" root_service="notification" failure_type="memory_exhaustion" similarity="0.20" incident_type="different type">
+Notification out of memory. Symptoms: notification threw OutOfMemoryError and its container was restarted repeatedly. Underlying cause: A large export loaded the whole dataset into memory. Mitigation: Changed the export to stream data in chunks.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-004" type="ADR" section="consequences" similarity="0.42">
+Rotation of credentials and certificates (Consequences): Expired credentials should no longer cause outages. A 401 Unauthorized from an external system now points first to the vault: check the expiry date and the last rotation of the credential.
+</evidence>
+<evidence id="ADR-002" type="ADR" section="context" similarity="0.19">
+Timeouts, retries and circuit breakers for external APIs (Context): Calls to external providers (payment provider, warehouse API, tax API, SMTP) had no timeout. When a provider was slow, threads piled up and the slowdown spread to our own services.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['notification']
+Possible from the graph only (not confirmed): ['gateway', 'inventory', 'order', 'payment']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: possible
+
+ALLOWED EVIDENCE IDS
+ADR-002, ADR-004, INC-006, INC-007, INC-018, LOG-0304 
+
+{
+  "service": "notification",
+  "window": {
+    "start": "2026-08-10T07:23:00Z",
+    "end": "2026-08-10T08:23:00Z",
+    "default": false
+  },
+  "uncertainty_level": "possible",
+  "uncertainty": "Possible: the most similar past incident is only partly similar (INC-006, api_timeout on notification); no symptom is explained by the origin failure: the propagation could not be reconstructed.",
+  "insufficient_evidence": false,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "notification"
+    ],
+    "possible": [
+      "gateway",
+      "inventory",
+      "order",
+      "payment"
+    ]
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0304",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "notification",
+      "count": 4,
+      "first_seen": "2026-08-10T07:33:00.000Z",
+      "last_seen": "2026-08-10T07:52:39.374Z",
+      "text": "notification: Authentication to smtp.example.com failed: 401 Unauthorized (credentials expired)",
+      "similarity": 0.32,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "notification"
+      ]
+    },
+    {
+      "id": "LOG-0306",
+      "type": "log group",
+      "role": "other own error",
+      "service": "notification",
+      "count": 4,
+      "first_seen": "2026-08-10T07:39:39.833Z",
+      "last_seen": "2026-08-10T07:57:05.924Z",
+      "text": "notification: Access token refresh failed for smtp.example.com: invalid_client",
+      "similarity": 0.33,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "notification"
+      ]
+    },
+    {
+      "id": "INC-006",
+      "type": "incident",
+      "role": "reference",
+      "root_service": "notification",
+      "failure_type": "api_timeout",
+      "similarity": 0.52,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-018",
+      "type": "incident",
+      "role": "same type",
+      "root_service": "notification",
+      "failure_type": "api_timeout",
+      "similarity": 0.49,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-007",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "notification",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.2,
+      "proximity_hops": 0
+    },
+    {
+      "id": "ADR-004",
+      "type": "ADR",
+      "role": "rule",
+      "section": "consequences",
+      "similarity": 0.42
+    },
+    {
+      "id": "ADR-002",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.19
+    }
+  ],
+  "likely_origin_failure": "Authentication to smtp.example.com failed: 401 Unauthorized on notification",
+  "hypotheses": [
+    {
+      "statement": "The origin failure is a 401 Unauthorized authentication error on notification, as seen in the LOG-0304 log group (4 occurrences between 2026-08-10T07:33:00.000Z and 2026-08-10T07:52:39.374Z). This matches the reference incident INC-006 (similarity 0.52) and same-type incident INC-018 (similarity 0.49), both involving timeouts calling smtp.example.com.",
+      "evidence_ids": [
+        "LOG-0304"
+      ]
+    },
+    {
+      "statement": "The failure propagated to no symptoms, as the origin failure does not explain any symptoms (none listed). The propagation could not be reconstructed because there are no symptoms explained by the origin failure in the logs.",
+      "evidence_ids": [
+        "LOG-0304"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check if the 401 Unauthorized error on notification (LOG-0304) was caused by expired credentials by verifying the vault's credential expiry date and rotation logs. If the vault's credential expiry date is recent and rotation logs show no recent activity, this confirms the failure was due to expired credentials.",
+      "evidence_ids": [
+        "LOG-0304"
+      ]
+    },
+    {
+      "statement": "Check the sequence of symptom appearance to confirm the propagation path. If the failure did not cause any symptoms (as none are explained), this confirms the propagation could not be reconstructed.",
+      "evidence_ids": [
+        "LOG-0304"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-006 was caused by high network latency between our data centre and smtp.example.com. Check whether high network latency happened today (2026-08-10). If not, then the failure might be due to expired credentials (as per ADR-004).",
+      "evidence_ids": [
+        "INC-006"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "ADR-004 requires that expired credentials should no longer cause outages. Check whether the vault's credential expiry date and rotation logs show recent activity. If the credential expiry date is recent and rotation logs show no recent activity, this confirms the failure was due to expired credentials.",
+      "evidence_ids": [
+        "ADR-004"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "If none of the above underlying causes is confirmed, check for the failure starting at the first_seen time of LOG-0304 (2026-08-10T07:33:00.000Z) to identify what changed just before the failure started.",
+      "evidence_ids": [
+        "LOG-0304"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "ADR-004",
+    "INC-006",
+    "LOG-0304"
+  ],
+  "check": {
+    "valid": true,
+    "errors": [],
+    "form": [
+      "the reference incident INC-006 is named in the hypotheses but not among their evidence_ids",
+      "recommended_checks: 'Check if the 401 Unauthorized error on notification (LOG-030' uses an underlying cause: it belongs in the 'why' leads",
+      "leads: no 'alternative' lead, although INC-007 are incidents of a different type"
+    ]
+  },
+  "model": "qwen3:4b",
+  "seconds": 268.3,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 1981,
+    "prompt_s": 31.2,
+    "answer_tokens": 704,
+    "answer_s": 236.8,
+    "total_s": 268.3
+  }
+}

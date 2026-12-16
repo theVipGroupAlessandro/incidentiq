@@ -1,0 +1,255 @@
+INVESTIGATION
+Question: Customers cannot place orders
+Selected service: order
+Time window: 2026-05-30T21:08:00Z -> 2026-05-30T22:08:00Z
+Services the selected one calls (downstream): ['inventory', 'notification', 'payment']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0102" type="log group" service="payment" label="own" scope="failure search" count="10" first_seen="2026-05-30T21:18:00.000Z" last_seen="2026-05-30T21:28:23.842Z" similarity_to_question="0.20">
+payment: Authentication to payment-provider.example.com failed: 401 Unauthorized (credentials expired)
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+<evidence id="LOG-0104" type="log group" service="order" label="waiting" waits_on="payment" scope="failure search" count="2" first_seen="2026-05-30T21:19:11.065Z" last_seen="2026-05-30T21:21:28.937Z" similarity_to_question="0.41" path="order -> payment">
+order: 502 Bad Gateway from payment
+</evidence>
+<evidence id="LOG-0114" type="log group" service="order" label="waiting" waits_on="payment" scope="failure search" count="1" first_seen="2026-05-30T21:27:08.193Z" last_seen="2026-05-30T21:27:08.193Z" similarity_to_question="0.42" path="order -> payment">
+order: Timeout calling payment after 3000 ms
+</evidence>
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: INC-002 (api_timeout)
+<evidence id="INC-002" type="incident" root_service="payment" failure_type="api_timeout" similarity="0.59" incident_type="reference">
+Payment timeouts calling payment-provider.example.com. Symptoms: payment requests to payment-provider.example.com timed out and were retried. order reported timeouts and 5xx errors calling payment. Underlying cause: payment-provider.example.com was in an unannounced maintenance window. Mitigation: Waited for the provider to recover; added status-page monitoring.
+</evidence>
+<evidence id="INC-014" type="incident" root_service="payment" failure_type="api_timeout" similarity="0.57" incident_type="same type">
+Payment timeouts calling payment-provider.example.com. Symptoms: payment requests to payment-provider.example.com timed out and were retried. order reported timeouts and 5xx errors calling payment. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. Underlying cause: DNS resolution for payment-provider.example.com failed intermittently. Mitigation: Switched to a secondary DNS resolver and added DNS caching.
+</evidence>
+<evidence id="INC-013" type="incident" root_service="payment" failure_type="db_pool_exhaustion" similarity="0.47" incident_type="different type">
+Payment database connection pool exhausted. Symptoms: payment logged 'Database connection pool exhausted' and requests waited for a free connection. order reported timeouts and 5xx errors calling payment. Underlying cause: A nightly batch job opened connections in parallel with live traffic. Mitigation: Moved the batch job to a separate connection pool.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-004" type="ADR" section="consequences" similarity="0.47">
+Rotation of credentials and certificates (Consequences): Expired credentials should no longer cause outages. A 401 Unauthorized from an external system now points first to the vault: check the expiry date and the last rotation of the credential.
+</evidence>
+<evidence id="ADR-002" type="ADR" section="context" similarity="0.25">
+Timeouts, retries and circuit breakers for external APIs (Context): Calls to external providers (payment provider, warehouse API, tax API, SMTP) had no timeout. When a provider was slow, threads piled up and the slowdown spread to our own services.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['order', 'payment']
+Possible from the graph only (not confirmed): ['gateway', 'inventory', 'notification']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: likely
+
+ALLOWED EVIDENCE IDS
+ADR-002, ADR-004, INC-002, INC-013, INC-014, LOG-0102, LOG-0104, LOG-0114 
+
+{
+  "service": "order",
+  "window": {
+    "start": "2026-05-30T21:08:00Z",
+    "end": "2026-05-30T22:08:00Z",
+    "default": false
+  },
+  "uncertainty_level": "likely",
+  "uncertainty": "Likely: a similar past incident was found on the same service (INC-002, api_timeout on payment).",
+  "insufficient_evidence": false,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "order",
+      "payment"
+    ],
+    "possible": [
+      "gateway",
+      "inventory",
+      "notification"
+    ]
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0102",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "payment",
+      "count": 10,
+      "first_seen": "2026-05-30T21:18:00.000Z",
+      "last_seen": "2026-05-30T21:28:23.842Z",
+      "text": "payment: Authentication to payment-provider.example.com failed: 401 Unauthorized (credentials expired)",
+      "similarity": 0.2,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "payment"
+      ]
+    },
+    {
+      "id": "LOG-0104",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 2,
+      "first_seen": "2026-05-30T21:19:11.065Z",
+      "last_seen": "2026-05-30T21:21:28.937Z",
+      "text": "order: 502 Bad Gateway from payment",
+      "similarity": 0.41,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "payment"
+      ]
+    },
+    {
+      "id": "LOG-0106",
+      "type": "log group",
+      "role": "other own error",
+      "service": "payment",
+      "count": 3,
+      "first_seen": "2026-05-30T21:20:35.484Z",
+      "last_seen": "2026-05-30T21:25:51.393Z",
+      "text": "payment: Access token refresh failed for payment-provider.example.com: invalid_client",
+      "similarity": 0.3,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "payment"
+      ]
+    },
+    {
+      "id": "LOG-0114",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 1,
+      "first_seen": "2026-05-30T21:27:08.193Z",
+      "last_seen": "2026-05-30T21:27:08.193Z",
+      "text": "order: Timeout calling payment after 3000 ms",
+      "similarity": 0.42,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "payment"
+      ]
+    },
+    {
+      "id": "INC-002",
+      "type": "incident",
+      "role": "reference",
+      "root_service": "payment",
+      "failure_type": "api_timeout",
+      "similarity": 0.59,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-014",
+      "type": "incident",
+      "role": "same type",
+      "root_service": "payment",
+      "failure_type": "api_timeout",
+      "similarity": 0.57,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-013",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "payment",
+      "failure_type": "db_pool_exhaustion",
+      "similarity": 0.47,
+      "proximity_hops": 0
+    },
+    {
+      "id": "ADR-004",
+      "type": "ADR",
+      "role": "rule",
+      "section": "consequences",
+      "similarity": 0.47
+    },
+    {
+      "id": "ADR-002",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.25
+    }
+  ],
+  "likely_origin_failure": "401 Unauthorized on payment",
+  "hypotheses": [
+    {
+      "statement": "The origin failure is a 401 Unauthorized error from payment to payment-provider.example.com, which is a credential expiration issue. This is observed in the payment service logs (LOG-0102) and matches the reference incident INC-002 (api_timeout) and same-type incident INC-014 (api_timeout) in terms of symptoms and failure type.",
+      "evidence_ids": [
+        "LOG-0102",
+        "INC-002",
+        "INC-014"
+      ]
+    },
+    {
+      "statement": "The failure propagated to order via the payment service: order service started waiting for payment (LOG-0104) and then experienced a timeout (LOG-0114) when calling payment. This path shows the failure reached order through the payment service, as the order service depends on payment.",
+      "evidence_ids": [
+        "LOG-0104",
+        "LOG-0114"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check if payment-provider.example.com credentials expired by verifying the vault's credential expiry date and rotation logs (to confirm the 401 Unauthorized was due to expired credentials).",
+      "evidence_ids": [
+        "LOG-0102"
+      ]
+    },
+    {
+      "statement": "Check the order service's logs for payment timeouts to see if the timeout (LOG-0114) was caused by the payment service's 401 errors (LOG-0102) or another factor.",
+      "evidence_ids": [
+        "LOG-0114"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-002 was caused by payment-provider.example.com being in an unannounced maintenance window; check if payment-provider.example.com was in maintenance today. INC-014 was caused by DNS resolution failures; check if DNS resolution for payment-provider.example.com failed today. If none of these underlying causes is confirmed, check for the first_seen time of the 401 Unauthorized error (LOG-0102) to see what changed just before the failure started.",
+      "evidence_ids": [
+        "INC-002",
+        "INC-014",
+        "LOG-0102"
+      ]
+    },
+    {
+      "kind": "alternative",
+      "statement": "If 401 Unauthorized on payment is not confirmed, check for db_pool_exhaustion on payment (as in INC-013).",
+      "evidence_ids": [
+        "INC-013"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "INC-002",
+    "INC-013",
+    "INC-014",
+    "LOG-0102",
+    "LOG-0104",
+    "LOG-0114"
+  ],
+  "check": {
+    "valid": true,
+    "errors": [],
+    "form": [
+      "recommended_checks: 'Check the order service's logs for payment timeouts to see i' uses an underlying cause: it belongs in the 'why' leads",
+      "leads: the last 'why' lead is not the open lead ('If none of ...')"
+    ]
+  },
+  "model": "qwen3:4b",
+  "seconds": 255.4,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2291,
+    "prompt_s": 44.6,
+    "answer_tokens": 575,
+    "answer_s": 210.4,
+    "total_s": 255.3
+  }
+}

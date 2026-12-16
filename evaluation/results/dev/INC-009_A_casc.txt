@@ -1,0 +1,282 @@
+INVESTIGATION
+Question: Customers cannot place orders
+Selected service: order
+Time window: 2026-07-14T11:05:00Z -> 2026-07-14T12:05:00Z
+Services the selected one calls (downstream): ['inventory', 'notification', 'payment']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0229" type="log group" service="inventory" label="own" scope="failure search" count="13" first_seen="2026-07-14T11:15:00.000Z" last_seen="2026-07-14T11:37:14.961Z" similarity_to_question="0.21">
+inventory: Database connection pool exhausted (50/50 connections in use)
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+<evidence id="LOG-0236" type="log group" service="order" label="waiting" waits_on="inventory" scope="failure search" count="2" first_seen="2026-07-14T11:18:43.793Z" last_seen="2026-07-14T11:34:50.336Z" similarity_to_question="0.42" path="order -> inventory">
+order: 502 Bad Gateway from inventory
+</evidence>
+<evidence id="LOG-0237" type="log group" service="gateway" label="waiting" waits_on="inventory" scope="impact only" count="3" first_seen="2026-07-14T11:18:47.853Z" last_seen="2026-07-14T11:29:33.698Z" similarity_to_question="0.30" path="gateway -> inventory">
+gateway: 504 Gateway Timeout: upstream inventory did not respond
+</evidence>
+<evidence id="LOG-0238" type="log group" service="order" label="waiting" waits_on="inventory" scope="failure search" count="2" first_seen="2026-07-14T11:19:36.408Z" last_seen="2026-07-14T11:29:28.184Z" similarity_to_question="0.45" path="order -> inventory">
+order: Timeout calling inventory after 5000 ms
+</evidence>
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: INC-015 (memory_exhaustion)
+<evidence id="INC-015" type="incident" root_service="inventory" failure_type="memory_exhaustion" similarity="0.58" incident_type="reference">
+Inventory out of memory. Symptoms: inventory threw OutOfMemoryError and its container was restarted repeatedly. Customers received 504 Gateway Timeout errors from the gateway. order reported timeouts and 5xx errors calling inventory. Underlying cause: The heap limit was too small after a framework upgrade increased memory usage. Mitigation: Raised the heap and container memory limits.
+</evidence>
+<evidence id="INC-010" type="incident" root_service="inventory" failure_type="api_timeout" similarity="0.50" incident_type="different type">
+Inventory timeouts calling warehouse-api.example.com. Symptoms: inventory requests to warehouse-api.example.com timed out and were retried. Customers received 504 Gateway Timeout errors from the gateway. order reported timeouts and 5xx errors calling inventory. notification reported timeouts and 5xx errors calling order. Underlying cause: warehouse-api.example.com rate-limited our requests after we exceeded our daily quota. Mitigation: Requested a higher quota and added quota usage alerts.
+</evidence>
+<evidence id="INC-016" type="incident" root_service="inventory" failure_type="auth_failure" similarity="0.46" incident_type="different type">
+Inventory authentication failures towards warehouse-api.example.com. Symptoms: inventory received 401 Unauthorized responses from warehouse-api.example.com. Customers received 504 Gateway Timeout errors from the gateway. order reported timeouts and 5xx errors calling inventory. Underlying cause: Clock drift on inventory hosts made tokens appear expired. Mitigation: Fixed NTP synchronisation on the hosts.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-001" type="ADR" section="consequences" similarity="0.64">
+Database connection pool limits (Consequences): A single service can no longer exhaust the whole database. Under heavy load a service fails fast with "connection pool exhausted" instead of hanging, so its callers see timeouts and 5xx errors. Pool size changes must go through review.
+</evidence>
+<evidence id="ADR-005" type="ADR" section="context" similarity="0.36">
+Memory limits and heap sizing per service (Context): The fixed 512 MiB limit of ADR-003 was too small for order and inventory, which were killed repeatedly (OOMKilled) during peaks and large exports.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['gateway', 'inventory', 'order']
+Possible from the graph only (not confirmed): ['notification', 'payment']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: likely
+
+ALLOWED EVIDENCE IDS
+ADR-001, ADR-005, INC-010, INC-015, INC-016, LOG-0229, LOG-0236, LOG-0237, LOG-0238 
+
+{
+  "service": "order",
+  "window": {
+    "start": "2026-07-14T11:05:00Z",
+    "end": "2026-07-14T12:05:00Z",
+    "default": false
+  },
+  "uncertainty_level": "likely",
+  "uncertainty": "Likely: a similar past incident was found on the same service (INC-015, memory_exhaustion on inventory).",
+  "insufficient_evidence": false,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "gateway",
+      "inventory",
+      "order"
+    ],
+    "possible": [
+      "notification",
+      "payment"
+    ]
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0229",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "inventory",
+      "count": 13,
+      "first_seen": "2026-07-14T11:15:00.000Z",
+      "last_seen": "2026-07-14T11:37:14.961Z",
+      "text": "inventory: Database connection pool exhausted (50/50 connections in use)",
+      "similarity": 0.21,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "inventory"
+      ]
+    },
+    {
+      "id": "LOG-0230",
+      "type": "log group",
+      "role": "other own error",
+      "service": "inventory",
+      "count": 6,
+      "first_seen": "2026-07-14T11:17:12.784Z",
+      "last_seen": "2026-07-14T11:42:27.780Z",
+      "text": "inventory: Timed out waiting for a database connection after 5000 ms",
+      "similarity": 0.33,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "inventory"
+      ]
+    },
+    {
+      "id": "LOG-0236",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 2,
+      "first_seen": "2026-07-14T11:18:43.793Z",
+      "last_seen": "2026-07-14T11:34:50.336Z",
+      "text": "order: 502 Bad Gateway from inventory",
+      "similarity": 0.42,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "inventory"
+      ]
+    },
+    {
+      "id": "LOG-0237",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "gateway",
+      "count": 3,
+      "first_seen": "2026-07-14T11:18:47.853Z",
+      "last_seen": "2026-07-14T11:29:33.698Z",
+      "text": "gateway: 504 Gateway Timeout: upstream inventory did not respond",
+      "similarity": 0.3,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "gateway",
+        "inventory"
+      ]
+    },
+    {
+      "id": "LOG-0238",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 2,
+      "first_seen": "2026-07-14T11:19:36.408Z",
+      "last_seen": "2026-07-14T11:29:28.184Z",
+      "text": "order: Timeout calling inventory after 5000 ms",
+      "similarity": 0.45,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "inventory"
+      ]
+    },
+    {
+      "id": "INC-015",
+      "type": "incident",
+      "role": "reference",
+      "root_service": "inventory",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.58,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-010",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "inventory",
+      "failure_type": "api_timeout",
+      "similarity": 0.5,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-016",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "inventory",
+      "failure_type": "auth_failure",
+      "similarity": 0.46,
+      "proximity_hops": 0
+    },
+    {
+      "id": "ADR-001",
+      "type": "ADR",
+      "role": "rule",
+      "section": "consequences",
+      "similarity": 0.64
+    },
+    {
+      "id": "ADR-005",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.36
+    }
+  ],
+  "likely_origin_failure": "Database connection pool exhausted on inventory",
+  "hypotheses": [
+    {
+      "statement": "The origin failure is a database connection pool exhausted error on inventory, which has been seen before (reference incident INC-015) and has similar symptoms to today's issue (502 Bad Gateway, 504 Gateway Timeout, and timeouts from order).",
+      "evidence_ids": [
+        "LOG-0229"
+      ]
+    },
+    {
+      "statement": "The failure propagated to order via a timeout chain (order -> inventory) and to gateway via a timeout chain (gateway -> inventory), causing 502 Bad Gateway and 504 Gateway Timeout errors. The symptoms match the expected behavior of a database connection pool exhaustion failure.",
+      "evidence_ids": [
+        "LOG-0229",
+        "LOG-0236",
+        "LOG-0237",
+        "LOG-0238"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check if the database connection pool size was increased after the failure started (first_seen of LOG-0229) to confirm the pool exhaustion was due to a configuration change.",
+      "evidence_ids": [
+        "LOG-0229"
+      ]
+    },
+    {
+      "statement": "Verify the sequence of symptom appearance: order timeouts should have occurred before gateway timeouts, as order calls inventory first.",
+      "evidence_ids": [
+        "LOG-0236",
+        "LOG-0237",
+        "LOG-0238"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-015 was caused by a too-small heap limit after a framework upgrade; check if the heap limit was increased today (as in INC-015). If none of these underlying causes is confirmed, check for database connection pool exhaustion on inventory at the first_seen time of LOG-0229 (2026-07-14T11:15:00.000Z).",
+      "evidence_ids": [
+        "INC-015"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "ADR-001 requires that a service fails fast with 'connection pool exhausted' instead of hanging; check if the inventory service was configured to fail fast (as per ADR-001).",
+      "evidence_ids": [
+        "ADR-001"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "If none of these underlying causes is confirmed, check for database connection pool exhaustion on inventory at the first_seen time of LOG-0229 (2026-07-14T11:15:00.000Z).",
+      "evidence_ids": [
+        "LOG-0229"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "ADR-001",
+    "INC-015",
+    "LOG-0229",
+    "LOG-0236",
+    "LOG-0237",
+    "LOG-0238"
+  ],
+  "check": {
+    "valid": true,
+    "errors": [],
+    "form": [
+      "the reference incident INC-015 is named in the hypotheses but not among their evidence_ids",
+      "leads: the ADR lead 'ADR-001 requires that a service fails fast with 'connection ' does not say 'check whether'",
+      "leads: no 'alternative' lead, although INC-010, INC-016 are incidents of a different type"
+    ]
+  },
+  "model": "qwen3:4b",
+  "seconds": 326.2,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2449,
+    "prompt_s": 59.2,
+    "answer_tokens": 652,
+    "answer_s": 266.6,
+    "total_s": 326.1
+  }
+}

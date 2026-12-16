@@ -1,0 +1,274 @@
+INVESTIGATION
+Question: Customers cannot see product availability
+Selected service: inventory
+Time window: 2026-09-06T02:40:00Z -> 2026-09-06T03:40:00Z
+Services the selected one calls (downstream): ['notification', 'order', 'payment']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0362" type="log group" service="inventory" label="own" scope="failure search" count="4" first_seen="2026-09-06T02:50:00.000Z" last_seen="2026-09-06T03:06:26.206Z" similarity_to_question="0.17">
+inventory: Container restarted: memory limit exceeded (OOMKilled)
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+<evidence id="LOG-0363" type="log group" service="gateway" label="waiting" waits_on="inventory" scope="impact only" count="8" first_seen="2026-09-06T02:50:50.463Z" last_seen="2026-09-06T03:10:00.957Z" similarity_to_question="0.29" path="gateway -> inventory">
+gateway: 504 Gateway Timeout: upstream inventory did not respond
+</evidence>
+<evidence id="LOG-0368" type="log group" service="order" label="waiting" waits_on="inventory" scope="failure search" count="1" first_seen="2026-09-06T02:56:10.629Z" last_seen="2026-09-06T02:56:10.629Z" similarity_to_question="0.23" path="order -> inventory">
+order: 502 Bad Gateway from inventory
+</evidence>
+<evidence id="LOG-0378" type="log group" service="order" label="waiting" waits_on="inventory" scope="failure search" count="3" first_seen="2026-09-06T03:02:12.879Z" last_seen="2026-09-06T03:03:30.554Z" similarity_to_question="0.33" path="order -> inventory">
+order: Timeout calling inventory after 30000 ms
+</evidence>
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: INC-009 (db_pool_exhaustion)
+<evidence id="INC-009" type="incident" root_service="inventory" failure_type="db_pool_exhaustion" similarity="0.55" incident_type="reference">
+Inventory database connection pool exhausted. Symptoms: inventory logged 'Database connection pool exhausted' and requests waited for a free connection. Customers received 504 Gateway Timeout errors from the gateway. order reported timeouts and 5xx errors calling inventory. Underlying cause: A connection leak introduced in the latest release: connections were not returned to the pool. Mitigation: Rolled back the release and fixed the leak.
+</evidence>
+<evidence id="INC-010" type="incident" root_service="inventory" failure_type="api_timeout" similarity="0.48" incident_type="different type">
+Inventory timeouts calling warehouse-api.example.com. Symptoms: inventory requests to warehouse-api.example.com timed out and were retried. Customers received 504 Gateway Timeout errors from the gateway. order reported timeouts and 5xx errors calling inventory. notification reported timeouts and 5xx errors calling order. Underlying cause: warehouse-api.example.com rate-limited our requests after we exceeded our daily quota. Mitigation: Requested a higher quota and added quota usage alerts.
+</evidence>
+<evidence id="INC-016" type="incident" root_service="inventory" failure_type="auth_failure" similarity="0.43" incident_type="different type">
+Inventory authentication failures towards warehouse-api.example.com. Symptoms: inventory received 401 Unauthorized responses from warehouse-api.example.com. Customers received 504 Gateway Timeout errors from the gateway. order reported timeouts and 5xx errors calling inventory. Underlying cause: Clock drift on inventory hosts made tokens appear expired. Mitigation: Fixed NTP synchronisation on the hosts.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-005" type="ADR" section="context" similarity="0.49">
+Memory limits and heap sizing per service (Context): The fixed 512 MiB limit of ADR-003 was too small for order and inventory, which were killed repeatedly (OOMKilled) during peaks and large exports.
+</evidence>
+<evidence id="ADR-002" type="ADR" section="consequences" similarity="0.32">
+Timeouts, retries and circuit breakers for external APIs (Consequences): A slow provider causes fast, visible errors ("timed out", "circuit breaker opened") instead of silent queueing. Retries must be idempotent. Retry storms are avoided by the backoff and the retry cap.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['gateway', 'inventory', 'order']
+Possible from the graph only (not confirmed): ['notification', 'payment']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: likely
+
+ALLOWED EVIDENCE IDS
+ADR-002, ADR-005, INC-009, INC-010, INC-016, LOG-0362, LOG-0363, LOG-0368, LOG-0378 
+
+{
+  "service": "inventory",
+  "window": {
+    "start": "2026-09-06T02:40:00Z",
+    "end": "2026-09-06T03:40:00Z",
+    "default": false
+  },
+  "uncertainty_level": "likely",
+  "uncertainty": "Likely: a similar past incident was found on the same service (INC-009, db_pool_exhaustion on inventory).",
+  "insufficient_evidence": false,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "gateway",
+      "inventory",
+      "order"
+    ],
+    "possible": [
+      "notification",
+      "payment"
+    ]
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0362",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "inventory",
+      "count": 4,
+      "first_seen": "2026-09-06T02:50:00.000Z",
+      "last_seen": "2026-09-06T03:06:26.206Z",
+      "text": "inventory: Container restarted: memory limit exceeded (OOMKilled)",
+      "similarity": 0.17,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "inventory"
+      ]
+    },
+    {
+      "id": "LOG-0363",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "gateway",
+      "count": 8,
+      "first_seen": "2026-09-06T02:50:50.463Z",
+      "last_seen": "2026-09-06T03:10:00.957Z",
+      "text": "gateway: 504 Gateway Timeout: upstream inventory did not respond",
+      "similarity": 0.29,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "gateway",
+        "inventory"
+      ]
+    },
+    {
+      "id": "LOG-0366",
+      "type": "log group",
+      "role": "other own error",
+      "service": "inventory",
+      "count": 6,
+      "first_seen": "2026-09-06T02:52:09.318Z",
+      "last_seen": "2026-09-06T03:09:30.987Z",
+      "text": "inventory: java.lang.OutOfMemoryError: Java heap space",
+      "similarity": 0.14,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "inventory"
+      ]
+    },
+    {
+      "id": "LOG-0368",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 1,
+      "first_seen": "2026-09-06T02:56:10.629Z",
+      "last_seen": "2026-09-06T02:56:10.629Z",
+      "text": "order: 502 Bad Gateway from inventory",
+      "similarity": 0.23,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "inventory"
+      ]
+    },
+    {
+      "id": "LOG-0378",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 3,
+      "first_seen": "2026-09-06T03:02:12.879Z",
+      "last_seen": "2026-09-06T03:03:30.554Z",
+      "text": "order: Timeout calling inventory after 30000 ms",
+      "similarity": 0.33,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "inventory"
+      ]
+    },
+    {
+      "id": "INC-009",
+      "type": "incident",
+      "role": "reference",
+      "root_service": "inventory",
+      "failure_type": "db_pool_exhaustion",
+      "similarity": 0.55,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-010",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "inventory",
+      "failure_type": "api_timeout",
+      "similarity": 0.48,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-016",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "inventory",
+      "failure_type": "auth_failure",
+      "similarity": 0.43,
+      "proximity_hops": 0
+    },
+    {
+      "id": "ADR-005",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.49
+    },
+    {
+      "id": "ADR-002",
+      "type": "ADR",
+      "role": "rule",
+      "section": "consequences",
+      "similarity": 0.32
+    }
+  ],
+  "likely_origin_failure": "Container restarted: memory limit exceeded (OOMKilled) on inventory",
+  "hypotheses": [
+    {
+      "statement": "The origin failure is a container restart due to memory limit exceeded (OOMKilled) on inventory, as seen in the logs with 4 repeated errors. This failure is similar to the reference incident INC-009 (db_pool_exhaustion) with a similarity of 0.55, but the failure type is different (OOMKilled vs. db_pool_exhaustion).",
+      "evidence_ids": [
+        "LOG-0362",
+        "INC-009"
+      ]
+    },
+    {
+      "statement": "The failure propagated to gateway via a timeout chain (gateway -> inventory), causing 504 Gateway Timeout errors. It also propagated to order via two paths: a 502 Bad Gateway (order -> inventory) and a timeout (order -> inventory) after 30000 ms. The symptoms are explained by the origin failure on inventory.",
+      "evidence_ids": [
+        "LOG-0363",
+        "LOG-0368",
+        "LOG-0378"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check if inventory's memory usage exceeded the limit (512 MiB) during the window by reviewing system metrics for the inventory service. If memory usage was above 512 MiB, it confirms the OOMKilled failure.",
+      "evidence_ids": [
+        "LOG-0362"
+      ]
+    },
+    {
+      "statement": "Verify the sequence of symptom appearance: gateway timeouts should precede order timeouts. If gateway timeouts started before order timeouts, it confirms the propagation path (gateway -> inventory) first, then order -> inventory.",
+      "evidence_ids": [
+        "LOG-0363",
+        "LOG-0368",
+        "LOG-0378"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-009 was caused by a connection leak in the latest release: check whether a connection leak happened today (the underlying cause of INC-009). If none of these underlying causes is confirmed, check for the first_seen time of the ORIGIN FAILURE log (2026-09-06T02:50:00.000Z) to see what changed just before the failure started.",
+      "evidence_ids": [
+        "INC-009"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "ADR-005 requires memory limits to be sized appropriately for services: check whether the 512 MiB limit was too small for inventory (as per ADR-005).",
+      "evidence_ids": [
+        "ADR-005"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "ADR-005",
+    "INC-009",
+    "LOG-0362",
+    "LOG-0363",
+    "LOG-0368",
+    "LOG-0378"
+  ],
+  "check": {
+    "valid": true,
+    "errors": [],
+    "form": [
+      "leads: no 'alternative' lead, although INC-010, INC-016 are incidents of a different type",
+      "leads: the last 'why' lead is not the open lead ('If none of ...')"
+    ]
+  },
+  "model": "qwen3:4b",
+  "seconds": 305.9,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2463,
+    "prompt_s": 53.9,
+    "answer_tokens": 610,
+    "answer_s": 247.1,
+    "total_s": 305.9
+  }
+}

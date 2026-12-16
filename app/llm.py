@@ -299,6 +299,28 @@ def _unobserved_services(statement, package):
     return sorted(set(found))
 
 
+def _incident_failure(package, evidence_id):
+    return next(doc.get("failure_type") for doc, _ in package.knowledge.incidents
+                if doc["evidence_id"] == evidence_id)
+
+
+def _wrong_incident_types(statement, package):
+    """(incident id, failure named) when a sentence names failure types and incidents of the package, and an
+    incident's own failure is not among them: e.g. "check for auth_failure, as in INC-012 and INC-007" when
+    INC-007 is memory_exhaustion (the 10/12 smoke test). A sentence that names no failure type is not judged."""
+    failures = {doc["evidence_id"]: doc.get("failure_type") for doc, _ in package.knowledge.incidents}
+    known = {f for f in failures.values() if f}
+    wrong = []
+    for sentence in re.split(r"[.;](?!\d)", statement):
+        named = {f for f in known if f in sentence}
+        if not named:
+            continue
+        for evidence_id, failure in failures.items():
+            if re.search(rf"\b{re.escape(evidence_id)}\b", sentence) and failure not in named:
+                wrong.append((evidence_id, ", ".join(sorted(named))))
+    return wrong
+
+
 def _incident_types(package):
     """Incident id -> reference / same type / different type (None for all when there is no reference)."""
     reference = package.knowledge.reference
@@ -306,9 +328,12 @@ def _incident_types(package):
 
 
 def check_answer(part_b, package):
-    """Rule violations in the model's part, split in two (criterion decided on 10/12):
-    errors = the engineer is pointed at something false or not supported by the evidence (valid: false);
-    form   = the information is right but not written as asked (counted apart).
+    """Rule violations in the model's part, split in two (criterion fixed on 11/12):
+    errors = the answer is falsified: an invented or wrong id, a wrong citation, the wrong evidence used, a
+             wrong fact about an incident, or a hypothesis with no evidence at all (unsupported = false for the
+             engineer) -> valid: false;
+    form   = anything the prompt asks that is not respected (structure, a missing part, a missing citation of
+             a required id, wording, order); counted apart for the evaluation.
     The content of the checks (which data they name) cannot be verified by the code."""
     errors, form = [], []
     for field in CLAIM_FIELDS:
@@ -336,10 +361,11 @@ def check_answer(part_b, package):
         # named in the text but not among the evidence_ids: the information is there (form, decided 10/12)
         if evidence_id in in_hypotheses:
             return
+        # a required id that is missing is a missing part, not a false statement (form, decided 11/12)
         if evidence_id in hypothesis_text:
             form.append(f"the {what} {evidence_id} is named in the hypotheses but not among their evidence_ids")
         else:
-            errors.append(f"the {what} {evidence_id} is not cited in the hypotheses")
+            form.append(f"the {what} {evidence_id} is not cited in the hypotheses")
 
     if package.origin_failure:
         require_in_hypotheses(package.origin_failure["doc_id"], "origin failure")
@@ -372,11 +398,16 @@ def check_answer(part_b, package):
                     and "check whether" not in statement.lower():
                 form.append(f"leads: the ADR lead '{statement[:60]}' does not say 'check whether'")
         elif lead.get("kind") == "alternative":
-            if any(word in statement.lower() for word in CAUSE_WORDS):
-                errors.append(f"leads: the alternative '{statement[:60]}' uses an incident's underlying cause")
+            if any(word in statement.lower() for word in CAUSE_WORDS):   # breaks rule 6, says nothing false
+                form.append(f"leads: the alternative '{statement[:60]}' uses an incident's underlying cause")
             if not (statement.startswith("If") and "not confirmed" in statement):
                 form.append(f"leads: the alternative '{statement[:60]}' does not start with "
                             "'If <origin failure> is not confirmed'")
+    for field in CLAIM_FIELDS:
+        for claim in _claims(part_b, field):
+            for evidence_id, failure in _wrong_incident_types(claim.get("statement", ""), package):
+                errors.append(f"{field}: presents {evidence_id} as {failure}, but it is "
+                              f"{_incident_failure(package, evidence_id)}")
     kinds = [lead.get("kind") for lead in leads]
     if different and "alternative" not in kinds:
         form.append(f"leads: no 'alternative' lead, although {', '.join(sorted(different))} "
