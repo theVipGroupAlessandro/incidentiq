@@ -1,0 +1,279 @@
+INVESTIGATION
+Question: Customers cannot place orders
+Selected service: order
+Time window: 2026-10-21T11:50:00Z -> 2026-10-21T12:50:00Z
+Services the selected one calls (downstream): ['inventory', 'notification', 'payment']
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: INC-003 (memory_exhaustion)
+<evidence id="INC-003" type="incident" root_service="order" failure_type="memory_exhaustion" similarity="0.45" incident_type="reference">
+Order out of memory. Symptoms: order threw OutOfMemoryError and its container was restarted repeatedly. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. Underlying cause: A memory leak in the in-process cache: entries were never evicted. Mitigation: Restarted the service and added a size limit to the cache.
+</evidence>
+<evidence id="INC-005" type="incident" root_service="order" failure_type="db_pool_exhaustion" similarity="0.36" incident_type="different type">
+Order database connection pool exhausted. Symptoms: order logged 'Database connection pool exhausted' and requests waited for a free connection. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. Underlying cause: A slow query held connections open for minutes. Mitigation: Killed the long-running query and added a missing index.
+</evidence>
+<evidence id="INC-019" type="incident" root_service="order" failure_type="memory_exhaustion" similarity="0.34" incident_type="same type">
+Order out of memory. Symptoms: order threw OutOfMemoryError and its container was restarted repeatedly. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. inventory reported timeouts and 5xx errors calling notification. payment reported timeouts and 5xx errors calling notification. Underlying cause: Processing of large attachments kept full files in memory. Mitigation: Limited attachment size and processed files as streams.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-004" type="ADR" section="context" similarity="0.29">
+Rotation of credentials and certificates (Context): API keys, client secrets and TLS certificates were stored in configuration files and rotated by hand. Several outages happened because a credential expired unnoticed.
+</evidence>
+<evidence id="ADR-002" type="ADR" section="context" similarity="0.25">
+Timeouts, retries and circuit breakers for external APIs (Context): Calls to external providers (payment provider, warehouse API, tax API, SMTP) had no timeout. When a provider was slow, threads piled up and the slowdown spread to our own services.
+</evidence>
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0548" type="log group" service="order" label="own" scope="failure search" count="3" first_seen="2026-10-21T12:00:00.000Z" last_seen="2026-10-21T12:12:34.389Z" similarity_to_question="0.30">
+order: Access token refresh failed for tax-api.example.com: invalid_client
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+<evidence id="LOG-0549" type="log group" service="gateway" label="waiting" waits_on="order" scope="impact only" count="6" first_seen="2026-10-21T12:01:11.192Z" last_seen="2026-10-21T12:12:37.664Z" similarity_to_question="0.33" path="gateway -> order">
+gateway: 504 Gateway Timeout: upstream order did not respond
+</evidence>
+<evidence id="LOG-0552" type="log group" service="notification" label="waiting" waits_on="order" scope="failure search" count="1" first_seen="2026-10-21T12:01:36.656Z" last_seen="2026-10-21T12:01:36.656Z" similarity_to_question="0.35" path="notification -> order">
+notification: 502 Bad Gateway from order
+</evidence>
+<evidence id="LOG-0557" type="log group" service="notification" label="waiting" waits_on="order" scope="failure search" count="2" first_seen="2026-10-21T12:06:24.834Z" last_seen="2026-10-21T12:09:55.889Z" similarity_to_question="0.36" path="notification -> order">
+notification: Timeout calling order after 5000 ms
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['gateway', 'notification', 'order']
+Possible from the graph only (not confirmed): ['inventory', 'payment']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: possible
+
+ALLOWED EVIDENCE IDS
+ADR-002, ADR-004, INC-003, INC-005, INC-019, LOG-0548, LOG-0549, LOG-0552, LOG-0557 
+
+{
+  "service": "order",
+  "window": {
+    "start": "2026-10-21T11:50:00Z",
+    "end": "2026-10-21T12:50:00Z",
+    "default": false
+  },
+  "uncertainty_level": "possible",
+  "uncertainty": "Possible: the most similar past incident is only partly similar (INC-003, memory_exhaustion on order).",
+  "insufficient_evidence": false,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "gateway",
+      "notification",
+      "order"
+    ],
+    "possible": [
+      "inventory",
+      "payment"
+    ]
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0548",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "order",
+      "count": 3,
+      "first_seen": "2026-10-21T12:00:00.000Z",
+      "last_seen": "2026-10-21T12:12:34.389Z",
+      "text": "order: Access token refresh failed for tax-api.example.com: invalid_client",
+      "similarity": 0.3,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "order"
+      ]
+    },
+    {
+      "id": "LOG-0549",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "gateway",
+      "count": 6,
+      "first_seen": "2026-10-21T12:01:11.192Z",
+      "last_seen": "2026-10-21T12:12:37.664Z",
+      "text": "gateway: 504 Gateway Timeout: upstream order did not respond",
+      "similarity": 0.33,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "gateway",
+        "order"
+      ]
+    },
+    {
+      "id": "LOG-0551",
+      "type": "log group",
+      "role": "other own error",
+      "service": "order",
+      "count": 5,
+      "first_seen": "2026-10-21T12:01:20.563Z",
+      "last_seen": "2026-10-21T12:12:43.949Z",
+      "text": "order: Authentication to tax-api.example.com failed: 401 Unauthorized (credentials expired)",
+      "similarity": 0.23,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "order"
+      ]
+    },
+    {
+      "id": "LOG-0552",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "notification",
+      "count": 1,
+      "first_seen": "2026-10-21T12:01:36.656Z",
+      "last_seen": "2026-10-21T12:01:36.656Z",
+      "text": "notification: 502 Bad Gateway from order",
+      "similarity": 0.35,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "notification",
+        "order"
+      ]
+    },
+    {
+      "id": "LOG-0557",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "notification",
+      "count": 2,
+      "first_seen": "2026-10-21T12:06:24.834Z",
+      "last_seen": "2026-10-21T12:09:55.889Z",
+      "text": "notification: Timeout calling order after 5000 ms",
+      "similarity": 0.36,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "notification",
+        "order"
+      ]
+    },
+    {
+      "id": "INC-003",
+      "type": "incident",
+      "role": "reference",
+      "root_service": "order",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.45,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-005",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "order",
+      "failure_type": "db_pool_exhaustion",
+      "similarity": 0.36,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-019",
+      "type": "incident",
+      "role": "same type",
+      "root_service": "order",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.34,
+      "proximity_hops": 0
+    },
+    {
+      "id": "ADR-004",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.29
+    },
+    {
+      "id": "ADR-002",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.25
+    }
+  ],
+  "likely_origin_failure": "memory_exhaustion on order",
+  "hypotheses": [
+    {
+      "statement": "The failure is a memory_exhaustion on order, as seen in INC-019 (same type) and INC-003 (reference).",
+      "evidence_ids": [
+        "INC-019",
+        "INC-003"
+      ]
+    },
+    {
+      "statement": "The failure propagated to gateway and notification via order, as seen in LOG-0549 (gateway waiting on order) and LOG-0552 (notification waiting on order).",
+      "evidence_ids": [
+        "LOG-0549",
+        "LOG-0552"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check if order had memory_exhaustion during the window by looking for OutOfMemoryError logs in order.",
+      "evidence_ids": [
+        "LOG-0548"
+      ]
+    },
+    {
+      "statement": "Check the order service's memory usage by reviewing the service's metrics for the window.",
+      "evidence_ids": [
+        "LOG-0548"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-019 was caused by processing large attachments in memory; check if large attachments were processed today (similar to INC-019's underlying cause).",
+      "evidence_ids": [
+        "INC-019"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "ADR-002 requires timeouts for external APIs; check if order had timeouts for external APIs (similar to ADR-002's rule).",
+      "evidence_ids": [
+        "ADR-002"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "If none of these underlying causes is confirmed, check for the first occurrence of the origin failure (LOG-0548) at 2026-10-21T12:00:00.000Z to see what changed just before the failure started.",
+      "evidence_ids": [
+        "LOG-0548"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "ADR-002",
+    "INC-003",
+    "INC-019",
+    "LOG-0548",
+    "LOG-0549",
+    "LOG-0552"
+  ],
+  "check": {
+    "valid": true,
+    "errors": [],
+    "form": [
+      "the origin failure LOG-0548 is not cited in the hypotheses",
+      "leads: the ADR lead 'ADR-002 requires timeouts for external APIs; check if order ' does not say 'check whether'",
+      "leads: no 'alternative' lead, although INC-005 are incidents of a different type"
+    ]
+  },
+  "model": "qwen3:4b",
+  "seconds": 243.5,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2440,
+    "prompt_s": 51.2,
+    "answer_tokens": 504,
+    "answer_s": 188.2,
+    "total_s": 243.4
+  }
+}

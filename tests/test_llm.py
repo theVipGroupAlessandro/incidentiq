@@ -440,3 +440,30 @@ def test_a_required_id_missing_from_the_hypotheses_is_a_form_problem(package):
     answer["hypotheses"][1]["evidence_ids"] = []
     errors, _ = check_answer(answer, package)
     assert any("cites no evidence" in p for p in errors)
+
+
+def test_knowledge_first_moves_past_knowledge_before_todays_logs(package):
+    default = build_messages(package)[1]["content"]
+    swapped = build_messages(package, "knowledge-first")[1]["content"]
+    assert swapped.index("PAST INCIDENTS") < swapped.index("ACCEPTED ARCHITECTURE") < swapped.index("ORIGIN FAILURE")
+    assert swapped.index("ORIGIN FAILURE") < swapped.index("SYMPTOMS EXPLAINED") < swapped.index("AFFECTED SERVICES")
+    assert swapped.startswith("INVESTIGATION") and swapped != default
+    assert sorted(swapped.splitlines()) == sorted(default.splitlines())   # same content, only the order changes
+
+
+def test_unknown_evidence_order_is_refused(package):
+    with pytest.raises(ValueError):
+        build_messages(package, "random")
+
+
+def test_ollama_timeout_comes_from_the_environment(monkeypatch):
+    from app.llm import TIMEOUT_S, ollama_timeout
+    monkeypatch.delenv("OLLAMA_TIMEOUT", raising=False)
+    monkeypatch.setattr("app.llm.load_env_file", lambda: None)
+    assert ollama_timeout() == TIMEOUT_S
+    monkeypatch.setenv("OLLAMA_TIMEOUT", "1800")
+    assert ollama_timeout() == 1800
+    for bad in ("ten", "0", "-5"):
+        monkeypatch.setenv("OLLAMA_TIMEOUT", bad)
+        with pytest.raises(ValueError):
+            ollama_timeout()

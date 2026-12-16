@@ -38,7 +38,8 @@ from app.config import load_env_file
 from app.knowledge import DEFAULT_MODEL
 
 DEFAULT_LLM = "qwen2.5:3b"
-TIMEOUT_S = 600  # CPU-only inference on a long prompt can take minutes (observed 170-280 s with qwen3:4b)
+TIMEOUT_S = 600  # CPU-only inference on a long prompt can take minutes (observed 170-445 s with qwen3:4b);
+                 # bigger models need more: set OLLAMA_TIMEOUT (seconds), e.g. 1800 for qwen3:8b
 # Context window in tokens: the default of Ollama can be smaller than our prompt (about 2,000 tokens for one
 # scenario, more with long incidents), and a too-small window silently cuts the beginning of the prompt.
 NUM_CTX = 8192
@@ -60,6 +61,21 @@ def ollama_url():
 def llm_model():
     load_env_file()
     return os.environ.get("OLLAMA_MODEL", DEFAULT_LLM)
+
+
+def ollama_timeout():
+    """Seconds to wait for one answer: OLLAMA_TIMEOUT if set, else TIMEOUT_S."""
+    load_env_file()
+    value = os.environ.get("OLLAMA_TIMEOUT")
+    if not value:
+        return TIMEOUT_S
+    try:
+        seconds = float(value)
+    except ValueError:
+        raise ValueError(f"OLLAMA_TIMEOUT must be a number of seconds, not {value!r}") from None
+    if seconds <= 0:
+        raise ValueError(f"OLLAMA_TIMEOUT must be positive, not {value!r}")
+    return seconds
 
 
 # --- Part B: what the model writes ----------------------------------------------------------------------
@@ -185,26 +201,39 @@ def _incident(doc, score, origin_failure, reference):
     }, doc["text"])
 
 
-def build_messages(package):
+# Order of the evidence blocks in the user message (evaluation variant B, Peter 9/12):
+#   "logs-first": today's logs (origin failure, symptoms), then past knowledge (incidents, ADRs)
+#   "knowledge-first": past knowledge first, then today's logs. Same content, only the order changes.
+EVIDENCE_ORDERS = ("logs-first", "knowledge-first")
+DEFAULT_EVIDENCE_ORDER = "logs-first"
+
+
+def build_messages(package, evidence_order=DEFAULT_EVIDENCE_ORDER):
     """System and user messages for one package: evidence grouped by role, symptoms in time order."""
+    if evidence_order not in EVIDENCE_ORDERS:
+        raise ValueError(f"evidence_order must be one of {EVIDENCE_ORDERS}, not {evidence_order!r}")
     origin_failure = package.origin_failure
     window = f"{package.start} -> {package.end}" if package.start else "no logs for these services"
     if package.default_window:
         window += " (default: last hour of logs)"
     k = package.knowledge
-    sections = [
+    head = [
         "INVESTIGATION",
         f"Question: {package.question}",
         f"Selected service: {package.service}",
         f"Time window: {window}",
         f"Services the selected one calls (downstream): {sorted(package.downstream)}",
         "",
+    ]
+    todays_logs = [
         "ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)",
         _log(origin_failure) if origin_failure else "none: no own error in the logs of the window",
         "",
         "SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)",
         *([_log(e, with_path=True) for e in package.symptoms] or ["none"]),
         "",
+    ]
+    past_knowledge = [
         "PAST INCIDENTS (similarity to the question; incident_type against the reference)",
         f"Reference: {k.reference['evidence_id']} ({k.reference.get('failure_type')})" if k.reference
         else "Reference: none (no past incident explains this failure)",
@@ -215,6 +244,8 @@ def build_messages(package):
                                            "similarity": f"{score:.2f}"}, doc["text"])
            for doc, score in k.adrs] or ["none"]),
         "",
+    ]
+    tail = [
         "AFFECTED SERVICES (decided by the system)",
         f"Observed in the logs: {package.affected_services['observed']}",
         f"Possible from the graph only (not confirmed): {package.affected_services['possible']}",
@@ -225,6 +256,9 @@ def build_messages(package):
         "ALLOWED EVIDENCE IDS",
         ", ".join(sorted(package.allowed_ids)) or "none",
     ]
+    evidence = (todays_logs + past_knowledge if evidence_order == "logs-first"
+                else past_knowledge + todays_logs)
+    sections = head + evidence + tail
     return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": "\n".join(sections)}]
 
 
@@ -241,9 +275,10 @@ def ollama_timings(response):
             "total_s": seconds("total_duration")}
 
 
-def ollama_chat(messages, schema, model, url=None, timeout=TIMEOUT_S):
+def ollama_chat(messages, schema, model, url=None, timeout=None):
     """One non-streaming /api/chat call with the output constrained to `schema`.
-    Returns (message text, Ollama timings)."""
+    Returns (message text, Ollama timings). `timeout` defaults to ollama_timeout()."""
+    timeout = timeout or ollama_timeout()
     request_body = {"model": model, "messages": messages, "format": schema, "stream": False,
                     "options": {"temperature": 0, "num_ctx": NUM_CTX}}
     if model.startswith("qwen3"):
@@ -460,14 +495,14 @@ def retrieved_evidence(package):
     return items
 
 
-def investigate(package, model=None, url=None, chat=ollama_chat):
+def investigate(package, model=None, url=None, chat=ollama_chat, evidence_order=DEFAULT_EVIDENCE_ORDER):
     """The full answer: part A from the package, part B from the model, then the check (errors and form).
 
     `chat` is the function that calls the model (replaced in tests): it returns the text, or (text, timings).
     Invalid JSON is retried once; the timings are those of the last call.
     """
     model = model or llm_model()
-    messages = build_messages(package)
+    messages = build_messages(package, evidence_order)
     schema = answer_schema(package.allowed_ids)
     started = time.perf_counter()
     for attempt in (1, 2):
@@ -528,6 +563,8 @@ def main():
     parser.add_argument("--end")
     parser.add_argument("--model", help=f"Ollama model (default: OLLAMA_MODEL or {DEFAULT_LLM})")
     parser.add_argument("--show-prompt", action="store_true", help="print the prompt sent to the model")
+    parser.add_argument("--evidence-order", choices=EVIDENCE_ORDERS, default=DEFAULT_EVIDENCE_ORDER,
+                        help="evaluation only: today's logs before or after past incidents and ADRs in the prompt")
     parser.add_argument("--exclude", nargs="*", default=[],
                         help="evaluation only: incident/ADR ids to leave out, e.g. the episode's own incident")
     args = parser.parse_args()
@@ -554,8 +591,9 @@ def main():
                                  search=PostgresKnowledge(connection, encode=encode), start=start, end=end,
                                  exclude_ids=set(args.exclude))
     if args.show_prompt:
-        print(build_messages(package)[1]["content"], "\n")
-    print(json.dumps(investigate(package, model=args.model), indent=2, ensure_ascii=False))
+        print(build_messages(package, args.evidence_order)[1]["content"], "\n")
+    print(json.dumps(investigate(package, model=args.model, evidence_order=args.evidence_order),
+                     indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":
