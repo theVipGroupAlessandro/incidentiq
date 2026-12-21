@@ -1,0 +1,324 @@
+INVESTIGATION
+Question: Customers cannot complete checkout
+Selected service: payment
+Time window: 2026-08-28T16:15:00Z -> 2026-08-28T17:15:00Z
+Services the selected one calls (downstream): ['inventory', 'notification', 'order']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0339" type="log group" service="payment" label="own" scope="failure search" count="10" first_seen="2026-08-28T16:25:00.000Z" last_seen="2026-08-28T17:02:38.867Z" similarity_to_question="0.44">
+payment: Request to payment-provider.example.com timed out after 3000 ms
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+<evidence id="LOG-0340" type="log group" service="gateway" label="waiting" waits_on="order" scope="impact only" count="3" first_seen="2026-08-28T16:25:39.833Z" last_seen="2026-08-28T16:53:58.184Z" similarity_to_question="0.32" path="gateway -> order -> payment">
+gateway: 504 Gateway Timeout: upstream order did not respond
+</evidence>
+<evidence id="LOG-0343" type="log group" service="notification" label="waiting" waits_on="order" scope="failure search" count="1" first_seen="2026-08-28T16:32:17.914Z" last_seen="2026-08-28T16:32:17.914Z" similarity_to_question="0.35" path="notification -> order -> payment">
+notification: Timeout calling order after 30000 ms
+</evidence>
+<evidence id="LOG-0344" type="log group" service="order" label="waiting" waits_on="payment" scope="failure search" count="2" first_seen="2026-08-28T16:33:19.185Z" last_seen="2026-08-28T16:50:34.348Z" similarity_to_question="0.43" path="order -> payment">
+order: Timeout calling payment after 5000 ms
+</evidence>
+<evidence id="LOG-0345" type="log group" service="order" label="waiting" waits_on="payment" scope="failure search" count="2" first_seen="2026-08-28T16:36:49.612Z" last_seen="2026-08-28T16:48:50.064Z" similarity_to_question="0.36" path="order -> payment">
+order: 502 Bad Gateway from payment
+</evidence>
+<evidence id="LOG-0359" type="log group" service="notification" label="waiting" waits_on="order" scope="failure search" count="2" first_seen="2026-08-28T16:59:01.897Z" last_seen="2026-08-28T16:59:29.083Z" similarity_to_question="0.31" path="notification -> order -> payment">
+notification: 502 Bad Gateway from order
+</evidence>
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: INC-002 (api_timeout)
+<evidence id="INC-002" type="incident" root_service="payment" failure_type="api_timeout" similarity="0.80" incident_type="reference">
+Payment timeouts calling payment-provider.example.com. Symptoms: payment requests to payment-provider.example.com timed out and were retried. order reported timeouts and 5xx errors calling payment. Underlying cause: payment-provider.example.com was in an unannounced maintenance window. Mitigation: Waited for the provider to recover; added status-page monitoring.
+</evidence>
+<evidence id="INC-004" type="incident" root_service="payment" failure_type="auth_failure" similarity="0.62" incident_type="different type">
+Payment authentication failures towards payment-provider.example.com. Symptoms: payment received 401 Unauthorized responses from payment-provider.example.com. order reported timeouts and 5xx errors calling payment. Underlying cause: API credentials for payment-provider.example.com expired and were not rotated. Mitigation: Rotated the credentials and added an expiry alert.
+</evidence>
+<evidence id="INC-001" type="incident" root_service="payment" failure_type="db_pool_exhaustion" similarity="0.60" incident_type="different type">
+Payment database connection pool exhausted. Symptoms: payment logged 'Database connection pool exhausted' and requests waited for a free connection. order reported timeouts and 5xx errors calling payment. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. Underlying cause: A traffic spike from a marketing campaign used all 50 connections. Mitigation: Scaled out payment and enabled queueing at the gateway.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-002" type="ADR" section="context" similarity="0.46">
+Timeouts, retries and circuit breakers for external APIs (Context): Calls to external providers (payment provider, warehouse API, tax API, SMTP) had no timeout. When a provider was slow, threads piled up and the slowdown spread to our own services.
+</evidence>
+<evidence id="ADR-001" type="ADR" section="consequences" similarity="0.28">
+Database connection pool limits (Consequences): A single service can no longer exhaust the whole database. Under heavy load a service fails fast with "connection pool exhausted" instead of hanging, so its callers see timeouts and 5xx errors. Pool size changes must go through review.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['gateway', 'notification', 'order', 'payment']
+Possible from the graph only (not confirmed): ['inventory']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: likely
+
+ALLOWED EVIDENCE IDS
+ADR-001, ADR-002, INC-001, INC-002, INC-004, LOG-0339, LOG-0340, LOG-0343, LOG-0344, LOG-0345, LOG-0359 
+
+{
+  "service": "payment",
+  "window": {
+    "start": "2026-08-28T16:15:00Z",
+    "end": "2026-08-28T17:15:00Z",
+    "default": false
+  },
+  "uncertainty_level": "likely",
+  "uncertainty": "Likely: a similar past incident was found on the same service (INC-002, api_timeout on payment).",
+  "insufficient_evidence": false,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "gateway",
+      "notification",
+      "order",
+      "payment"
+    ],
+    "possible": [
+      "inventory"
+    ]
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0339",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "payment",
+      "count": 10,
+      "first_seen": "2026-08-28T16:25:00.000Z",
+      "last_seen": "2026-08-28T17:02:38.867Z",
+      "text": "payment: Request to payment-provider.example.com timed out after 3000 ms",
+      "similarity": 0.44,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "payment"
+      ]
+    },
+    {
+      "id": "LOG-0340",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "gateway",
+      "count": 3,
+      "first_seen": "2026-08-28T16:25:39.833Z",
+      "last_seen": "2026-08-28T16:53:58.184Z",
+      "text": "gateway: 504 Gateway Timeout: upstream order did not respond",
+      "similarity": 0.32,
+      "propagation_hops": 2,
+      "propagation_path": [
+        "gateway",
+        "order",
+        "payment"
+      ]
+    },
+    {
+      "id": "LOG-0343",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "notification",
+      "count": 1,
+      "first_seen": "2026-08-28T16:32:17.914Z",
+      "last_seen": "2026-08-28T16:32:17.914Z",
+      "text": "notification: Timeout calling order after 30000 ms",
+      "similarity": 0.35,
+      "propagation_hops": 2,
+      "propagation_path": [
+        "notification",
+        "order",
+        "payment"
+      ]
+    },
+    {
+      "id": "LOG-0344",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 2,
+      "first_seen": "2026-08-28T16:33:19.185Z",
+      "last_seen": "2026-08-28T16:50:34.348Z",
+      "text": "order: Timeout calling payment after 5000 ms",
+      "similarity": 0.43,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "payment"
+      ]
+    },
+    {
+      "id": "LOG-0345",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "order",
+      "count": 2,
+      "first_seen": "2026-08-28T16:36:49.612Z",
+      "last_seen": "2026-08-28T16:48:50.064Z",
+      "text": "order: 502 Bad Gateway from payment",
+      "similarity": 0.36,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "order",
+        "payment"
+      ]
+    },
+    {
+      "id": "LOG-0359",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "notification",
+      "count": 2,
+      "first_seen": "2026-08-28T16:59:01.897Z",
+      "last_seen": "2026-08-28T16:59:29.083Z",
+      "text": "notification: 502 Bad Gateway from order",
+      "similarity": 0.31,
+      "propagation_hops": 2,
+      "propagation_path": [
+        "notification",
+        "order",
+        "payment"
+      ]
+    },
+    {
+      "id": "INC-002",
+      "type": "incident",
+      "role": "reference",
+      "root_service": "payment",
+      "failure_type": "api_timeout",
+      "similarity": 0.8,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-004",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "payment",
+      "failure_type": "auth_failure",
+      "similarity": 0.62,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-001",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "payment",
+      "failure_type": "db_pool_exhaustion",
+      "similarity": 0.6,
+      "proximity_hops": 0
+    },
+    {
+      "id": "ADR-002",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.46
+    },
+    {
+      "id": "ADR-001",
+      "type": "ADR",
+      "role": "rule",
+      "section": "consequences",
+      "similarity": 0.28
+    }
+  ],
+  "likely_origin_failure": "api_timeout on payment",
+  "hypotheses": [
+    {
+      "statement": "The failure is an api_timeout on payment, as seen in the origin failure log. This is likely because the payment service reported a timeout to the payment-provider.example.com, which matches the reference incident INC-002. The same-type incident INC-002 had a similar failure with the same service and symptoms.",
+      "evidence_ids": [
+        "LOG-0339",
+        "INC-002"
+      ]
+    },
+    {
+      "statement": "The propagation of the failure started with the payment service timing out, which caused the order service to timeout when calling payment. This then led to the gateway and notification services experiencing timeouts and 5xx errors as they waited for the order service to respond. The order service's timeout and 5xx errors are consistent with the failure spreading through the chain of calls.",
+      "evidence_ids": [
+        "LOG-0339",
+        "LOG-0340",
+        "LOG-0343",
+        "LOG-0344",
+        "LOG-0345",
+        "LOG-0359"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check the logs for the payment service during the time window to confirm if there were any timeouts or retries to the payment-provider.example.com. This would confirm the hypothesis that the failure was an api_timeout on payment.",
+      "evidence_ids": [
+        "LOG-0339"
+      ]
+    },
+    {
+      "statement": "Check the order service logs to see if there were any timeouts or 5xx errors when calling the payment service. This would confirm the propagation of the failure through the order service.",
+      "evidence_ids": [
+        "LOG-0344",
+        "LOG-0345"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-002 was caused by payment-provider.example.com being in an unannounced maintenance window: check whether the payment-provider.example.com was in maintenance during the time window of the failure.",
+      "evidence_ids": [
+        "INC-002"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "ADR-002 requires timeouts and retries for external APIs: check whether timeouts and retries were implemented for calls to payment-provider.example.com.",
+      "evidence_ids": [
+        "ADR-002"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "If none of these underlying causes is confirmed, check for changes to the payment-provider.example.com configuration or connectivity just before the failure started, as in LOG-0339.",
+      "evidence_ids": [
+        "LOG-0339"
+      ]
+    },
+    {
+      "kind": "alternative",
+      "statement": "If api_timeout on payment is not confirmed, check for auth_failure on payment, as in INC-004.",
+      "evidence_ids": [
+        "INC-004"
+      ]
+    },
+    {
+      "kind": "alternative",
+      "statement": "If api_timeout on payment is not confirmed, check for db_pool_exhaustion on payment, as in INC-001.",
+      "evidence_ids": [
+        "INC-001"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "ADR-002",
+    "INC-001",
+    "INC-002",
+    "INC-004",
+    "LOG-0339",
+    "LOG-0340",
+    "LOG-0343",
+    "LOG-0344",
+    "LOG-0345",
+    "LOG-0359"
+  ],
+  "check": {
+    "valid": true,
+    "errors": [],
+    "form": []
+  },
+  "model": "qwen3:8b",
+  "seconds": 539.3,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2717,
+    "prompt_s": 107.3,
+    "answer_tokens": 701,
+    "answer_s": 430.6,
+    "total_s": 539.3
+  }
+}

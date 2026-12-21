@@ -1,0 +1,238 @@
+INVESTIGATION
+Question: Customers do not receive order confirmation emails
+Selected service: notification
+Time window: 2026-06-26T03:12:00Z -> 2026-06-26T04:12:00Z
+Services the selected one calls (downstream): ['inventory', 'order', 'payment']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0184" type="log group" service="notification" label="own" scope="failure search" count="6" first_seen="2026-06-26T03:22:00.000Z" last_seen="2026-06-26T03:35:23.587Z" similarity_to_question="0.07">
+notification: Container restarted: memory limit exceeded (OOMKilled)
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+none
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: none (no past incident explains this failure)
+<evidence id="INC-003" type="incident" root_service="order" service="other service" failure_type="memory_exhaustion" similarity="0.64">
+Order out of memory. Symptoms: order threw OutOfMemoryError and its container was restarted repeatedly. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. Underlying cause: A memory leak in the in-process cache: entries were never evicted. Mitigation: Restarted the service and added a size limit to the cache.
+</evidence>
+<evidence id="INC-019" type="incident" root_service="order" service="other service" failure_type="memory_exhaustion" similarity="0.58">
+Order out of memory. Symptoms: order threw OutOfMemoryError and its container was restarted repeatedly. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. inventory reported timeouts and 5xx errors calling notification. payment reported timeouts and 5xx errors calling notification. Underlying cause: Processing of large attachments kept full files in memory. Mitigation: Limited attachment size and processed files as streams.
+</evidence>
+<evidence id="INC-015" type="incident" root_service="inventory" service="other service" failure_type="memory_exhaustion" similarity="0.57">
+Inventory out of memory. Symptoms: inventory threw OutOfMemoryError and its container was restarted repeatedly. Customers received 504 Gateway Timeout errors from the gateway. order reported timeouts and 5xx errors calling inventory. Underlying cause: The heap limit was too small after a framework upgrade increased memory usage. Mitigation: Raised the heap and container memory limits.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-005" type="ADR" section="consequences" similarity="0.45">
+Memory limits and heap sizing per service (Consequences): Out-of-memory restarts should become rare. An OutOfMemoryError now usually points to a leak or an unbounded structure, not to a limit that is too small. Limits are reviewed every quarter.
+</evidence>
+<evidence id="ADR-001" type="ADR" section="consequences" similarity="0.28">
+Database connection pool limits (Consequences): A single service can no longer exhaust the whole database. Under heavy load a service fails fast with "connection pool exhausted" instead of hanging, so its callers see timeouts and 5xx errors. Pool size changes must go through review.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['notification']
+Possible from the graph only (not confirmed): ['gateway', 'inventory', 'order', 'payment']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: unknown
+
+ALLOWED EVIDENCE IDS
+ADR-001, ADR-005, INC-003, INC-015, INC-019, LOG-0184 
+
+{
+  "service": "notification",
+  "window": {
+    "start": "2026-06-26T03:12:00Z",
+    "end": "2026-06-26T04:12:00Z",
+    "default": false
+  },
+  "uncertainty_level": "unknown",
+  "uncertainty": "Unknown: no similar past incident: the failure is not explained by known precedents; a similar failure happened on another service (INC-003 on order): a hint where to look, not a known explanation; no symptom is explained by the origin failure: the propagation could not be reconstructed.",
+  "insufficient_evidence": true,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "notification"
+    ],
+    "possible": [
+      "gateway",
+      "inventory",
+      "order",
+      "payment"
+    ]
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0184",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "notification",
+      "count": 6,
+      "first_seen": "2026-06-26T03:22:00.000Z",
+      "last_seen": "2026-06-26T03:35:23.587Z",
+      "text": "notification: Container restarted: memory limit exceeded (OOMKilled)",
+      "similarity": 0.07,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "notification"
+      ]
+    },
+    {
+      "id": "LOG-0185",
+      "type": "log group",
+      "role": "other own error",
+      "service": "notification",
+      "count": 11,
+      "first_seen": "2026-06-26T03:23:03.424Z",
+      "last_seen": "2026-06-26T03:39:15.048Z",
+      "text": "notification: java.lang.OutOfMemoryError: Java heap space",
+      "similarity": 0.08,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "notification"
+      ]
+    },
+    {
+      "id": "INC-003",
+      "type": "incident",
+      "role": "other service",
+      "root_service": "order",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.64,
+      "proximity_hops": 1
+    },
+    {
+      "id": "INC-019",
+      "type": "incident",
+      "role": "other service",
+      "root_service": "order",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.58,
+      "proximity_hops": 1
+    },
+    {
+      "id": "INC-015",
+      "type": "incident",
+      "role": "other service",
+      "root_service": "inventory",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.57,
+      "proximity_hops": 1
+    },
+    {
+      "id": "ADR-005",
+      "type": "ADR",
+      "role": "rule",
+      "section": "consequences",
+      "similarity": 0.45
+    },
+    {
+      "id": "ADR-001",
+      "type": "ADR",
+      "role": "rule",
+      "section": "consequences",
+      "similarity": 0.28
+    }
+  ],
+  "likely_origin_failure": "<failure> on <service>",
+  "hypotheses": [
+    {
+      "statement": "The failure: notification service experienced a memory exhaustion failure, as indicated by the container being restarted due to memory limit exceeded. This is consistent with past incidents where memory exhaustion caused similar symptoms. Reference incident: none. Same-type incidents: INC-003, INC-019, INC-015.",
+      "evidence_ids": [
+        "LOG-0184",
+        "INC-003",
+        "INC-019",
+        "INC-015"
+      ]
+    },
+    {
+      "statement": "The propagation: The failure in notification could have propagated to other services through its downstream calls. However, no symptoms were explained by the origin failure. The propagation could not be reconstructed.",
+      "evidence_ids": [
+        "LOG-0184"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check for memory exhaustion in the notification service during the time window. Confirm if the container was restarted due to memory limits. Refute by checking if memory usage was within limits.",
+      "evidence_ids": [
+        "LOG-0184"
+      ]
+    },
+    {
+      "statement": "Check for memory exhaustion in the order and inventory services during the time window. Confirm if they experienced timeouts or 5xx errors when calling notification. Refute by checking if their memory usage was normal.",
+      "evidence_ids": [
+        "INC-003",
+        "INC-019",
+        "INC-015"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-003 was caused by a memory leak in the in-process cache: entries were never evicted. Check whether a memory leak happened today. INC-019 was caused by processing of large attachments keeping full files in memory. Check whether large attachments were processed in memory today. INC-015 was caused by a framework upgrade increasing memory usage. Check whether a framework upgrade happened today.",
+      "evidence_ids": [
+        "INC-003",
+        "INC-019",
+        "INC-015"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "ADR-005 requires memory limits and heap sizing to be reviewed every quarter. Check whether memory limits were reviewed recently. ADR-001 requires database connection pool size changes to go through review. Check whether connection pool size was changed recently.",
+      "evidence_ids": [
+        "ADR-005",
+        "ADR-001"
+      ]
+    },
+    {
+      "kind": "why",
+      "statement": "If none of these underlying causes is confirmed, check for changes in the notification service just before the failure started. The first_seen time of the ORIGIN FAILURE log is 2026-06-26T03:22:00.000Z.",
+      "evidence_ids": [
+        "LOG-0184"
+      ]
+    },
+    {
+      "kind": "alternative",
+      "statement": "If <origin failure> is not confirmed, check for <that failure> on <its service>, as in <incident ids>.",
+      "evidence_ids": [
+        "INC-003",
+        "INC-019",
+        "INC-015"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "ADR-001",
+    "ADR-005",
+    "INC-003",
+    "INC-015",
+    "INC-019",
+    "LOG-0184"
+  ],
+  "check": {
+    "valid": false,
+    "errors": [
+      "leads: a 'why' lead uses INC-003, which does not explain this failure",
+      "leads: a 'why' lead uses INC-015, which does not explain this failure",
+      "leads: a 'why' lead uses INC-019, which does not explain this failure"
+    ],
+    "form": []
+  },
+  "model": "qwen3:8b",
+  "seconds": 477.5,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2061,
+    "prompt_s": 69.7,
+    "answer_tokens": 712,
+    "answer_s": 407.5,
+    "total_s": 477.4
+  }
+}
