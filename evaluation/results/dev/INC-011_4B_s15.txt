@@ -1,0 +1,179 @@
+INVESTIGATION
+Question: Customers cannot use the online shop
+Selected service: gateway
+Time window: 2026-08-01T20:30:00Z -> 2026-08-01T21:30:00Z
+Services the selected one calls (downstream): ['inventory', 'notification', 'order', 'payment']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0293" type="log group" service="gateway" label="own" scope="failure search" count="7" first_seen="2026-08-01T20:40:00.000Z" last_seen="2026-08-01T20:51:57.402Z" similarity_to_question="0.07">
+gateway: java.lang.OutOfMemoryError: Java heap space
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+none
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: none (no past incident explains this failure)
+<evidence id="INC-015" type="incident" root_service="inventory" service="other service" failure_type="memory_exhaustion" similarity="0.57">
+Inventory out of memory. Symptoms: inventory threw OutOfMemoryError and its container was restarted repeatedly. Customers received 504 Gateway Timeout errors from the gateway. order reported timeouts and 5xx errors calling inventory. Underlying cause: The heap limit was too small after a framework upgrade increased memory usage. Mitigation: Raised the heap and container memory limits.
+</evidence>
+<evidence id="INC-003" type="incident" root_service="order" service="other service" failure_type="memory_exhaustion" similarity="0.53">
+Order out of memory. Symptoms: order threw OutOfMemoryError and its container was restarted repeatedly. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. Underlying cause: A memory leak in the in-process cache: entries were never evicted. Mitigation: Restarted the service and added a size limit to the cache.
+</evidence>
+<evidence id="INC-019" type="incident" root_service="order" service="other service" failure_type="memory_exhaustion" similarity="0.50">
+Order out of memory. Symptoms: order threw OutOfMemoryError and its container was restarted repeatedly. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. inventory reported timeouts and 5xx errors calling notification. payment reported timeouts and 5xx errors calling notification. Underlying cause: Processing of large attachments kept full files in memory. Mitigation: Limited attachment size and processed files as streams.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-005" type="ADR" section="decision" similarity="0.52">
+Memory limits and heap sizing per service (Decision): Each service gets a memory limit based on measured usage: 1024 MiB for gateway, payment and notification, 2048 MiB for order and inventory. The JVM heap is set to 75% of the container limit. In-process caches and queues must be bounded, and large data must be processed as streams.
+</evidence>
+<evidence id="ADR-001" type="ADR" section="consequences" similarity="0.33">
+Database connection pool limits (Consequences): A single service can no longer exhaust the whole database. Under heavy load a service fails fast with "connection pool exhausted" instead of hanging, so its callers see timeouts and 5xx errors. Pool size changes must go through review.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['gateway']
+Possible from the graph only (not confirmed): []
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: unknown
+
+ALLOWED EVIDENCE IDS
+ADR-001, ADR-005, INC-003, INC-015, INC-019, LOG-0293 
+
+{
+  "service": "gateway",
+  "window": {
+    "start": "2026-08-01T20:30:00Z",
+    "end": "2026-08-01T21:30:00Z",
+    "default": false
+  },
+  "uncertainty_level": "unknown",
+  "uncertainty": "Unknown: no similar past incident: the failure is not explained by known precedents; a similar failure happened on another service (INC-015 on inventory): a hint where to look, not a known explanation; no symptom is explained by the origin failure: the propagation could not be reconstructed.",
+  "insufficient_evidence": true,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "gateway"
+    ],
+    "possible": []
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0293",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "gateway",
+      "count": 7,
+      "first_seen": "2026-08-01T20:40:00.000Z",
+      "last_seen": "2026-08-01T20:51:57.402Z",
+      "text": "gateway: java.lang.OutOfMemoryError: Java heap space",
+      "similarity": 0.07,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "gateway"
+      ]
+    },
+    {
+      "id": "INC-015",
+      "type": "incident",
+      "role": "other service",
+      "root_service": "inventory",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.57,
+      "proximity_hops": 1
+    },
+    {
+      "id": "INC-003",
+      "type": "incident",
+      "role": "other service",
+      "root_service": "order",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.53,
+      "proximity_hops": 1
+    },
+    {
+      "id": "INC-019",
+      "type": "incident",
+      "role": "other service",
+      "root_service": "order",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.5,
+      "proximity_hops": 1
+    },
+    {
+      "id": "ADR-005",
+      "type": "ADR",
+      "role": "rule",
+      "section": "decision",
+      "similarity": 0.52
+    },
+    {
+      "id": "ADR-001",
+      "type": "ADR",
+      "role": "rule",
+      "section": "consequences",
+      "similarity": 0.33
+    }
+  ],
+  "likely_origin_failure": "java.lang.OutOfMemoryError: Java heap space on gateway",
+  "hypotheses": [
+    {
+      "statement": "The failure is a memory exhaustion failure on gateway, as evidenced by the repeated java.lang.OutOfMemoryError: Java heap space logs (LOG-0293).",
+      "evidence_ids": [
+        "LOG-0293"
+      ]
+    },
+    {
+      "statement": "The propagation could not be reconstructed because no symptoms were explained by the origin failure.",
+      "evidence_ids": []
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check if gateway's memory usage exceeded its limit during the window (2026-08-01T20:30:00Z -> 2026-08-01T21:30:00Z) to confirm the failure was memory exhaustion.",
+      "evidence_ids": [
+        "LOG-0293"
+      ]
+    },
+    {
+      "statement": "Check the order of symptom appearance to confirm the propagation path (if any) for the origin failure.",
+      "evidence_ids": []
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "ADR-005 requires memory limits per service: check if gateway's memory limit (1024 MiB) was exceeded, as the JVM heap is set to 75% of the container limit (768 MiB). If none of these underlying causes is confirmed, check for the first_seen time of the ORIGIN FAILURE log (2026-08-01T20:40:00.000Z) to see what changed just before the failure started.",
+      "evidence_ids": [
+        "ADR-005"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "ADR-005",
+    "LOG-0293"
+  ],
+  "check": {
+    "valid": false,
+    "errors": [
+      "hypotheses: 'The propagation could not be reconstructed because no sympto' cites no evidence"
+    ],
+    "form": [
+      "leads: the ADR lead 'ADR-005 requires memory limits per service: check if gateway' does not say 'check whether'"
+    ]
+  },
+  "model": "qwen3:4b",
+  "seconds": 181.6,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2174,
+    "prompt_s": 38.0,
+    "answer_tokens": 396,
+    "answer_s": 143.3,
+    "total_s": 181.6
+  }
+}

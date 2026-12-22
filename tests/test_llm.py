@@ -132,6 +132,12 @@ def test_unreachable_ollama_is_a_clear_error(package):
         investigate(package, model="fake", url="http://127.0.0.1:9", chat=__import__("app.llm").llm.ollama_chat)
 
 
+def test_prompt_has_no_reference_rule_and_copies_the_evidence_path():
+    from app.llm import SYSTEM_PROMPT
+    assert "if there is no reference: write no \"why\" lead from past incidents" in SYSTEM_PROMPT
+    assert "Copy each symptom's path exactly as shown in the evidence" in SYSTEM_PROMPT
+
+
 def test_prompt_keeps_the_failure_apart_from_past_underlying_causes():
     from app.llm import SYSTEM_PROMPT
     # likely_origin_failure is the failure, never the reason; past underlying causes are only checks to verify

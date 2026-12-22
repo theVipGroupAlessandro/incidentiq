@@ -1,0 +1,278 @@
+INVESTIGATION
+Question: Customers cannot place orders
+Selected service: order
+Time window: 2026-05-22T07:55:00Z -> 2026-05-22T08:55:00Z
+Services the selected one calls (downstream): ['inventory', 'notification', 'payment']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0079" type="log group" service="order" label="own" scope="failure search" count="4" first_seen="2026-05-22T08:05:00.000Z" last_seen="2026-05-22T08:24:36.929Z" similarity_to_question="0.19">
+order: java.lang.OutOfMemoryError: Java heap space
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+<evidence id="LOG-0082" type="log group" service="gateway" label="waiting" waits_on="order" scope="impact only" count="3" first_seen="2026-05-22T08:06:00.189Z" last_seen="2026-05-22T08:22:30.007Z" similarity_to_question="0.33" path="gateway -> order">
+gateway: 504 Gateway Timeout: upstream order did not respond
+</evidence>
+<evidence id="LOG-0084" type="log group" service="notification" label="waiting" waits_on="order" scope="failure search" count="2" first_seen="2026-05-22T08:06:35.359Z" last_seen="2026-05-22T08:18:32.394Z" similarity_to_question="0.35" path="notification -> order">
+notification: 502 Bad Gateway from order
+</evidence>
+<evidence id="LOG-0087" type="log group" service="notification" label="waiting" waits_on="order" scope="failure search" count="3" first_seen="2026-05-22T08:13:23.603Z" last_seen="2026-05-22T08:22:09.002Z" similarity_to_question="0.38" path="notification -> order">
+notification: Timeout calling order after 10000 ms
+</evidence>
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: INC-019 (memory_exhaustion)
+<evidence id="INC-019" type="incident" root_service="order" failure_type="memory_exhaustion" similarity="0.59" incident_type="reference">
+Order out of memory. Symptoms: order threw OutOfMemoryError and its container was restarted repeatedly. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. inventory reported timeouts and 5xx errors calling notification. payment reported timeouts and 5xx errors calling notification. Underlying cause: Processing of large attachments kept full files in memory. Mitigation: Limited attachment size and processed files as streams.
+</evidence>
+<evidence id="INC-005" type="incident" root_service="order" failure_type="db_pool_exhaustion" similarity="0.49" incident_type="different type">
+Order database connection pool exhausted. Symptoms: order logged 'Database connection pool exhausted' and requests waited for a free connection. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. Underlying cause: A slow query held connections open for minutes. Mitigation: Killed the long-running query and added a missing index.
+</evidence>
+<evidence id="INC-017" type="incident" root_service="order" failure_type="db_pool_exhaustion" similarity="0.46" incident_type="different type">
+Order database connection pool exhausted. Symptoms: order logged 'Database connection pool exhausted' and requests waited for a free connection. Customers received 504 Gateway Timeout errors from the gateway. notification reported timeouts and 5xx errors calling order. inventory reported timeouts and 5xx errors calling notification. payment reported timeouts and 5xx errors calling notification. Underlying cause: A deployment doubled the worker threads, and each thread held a connection. Mitigation: Reverted the thread count and sized workers to the pool limit.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-005" type="ADR" section="decision" similarity="0.54">
+Memory limits and heap sizing per service (Decision): Each service gets a memory limit based on measured usage: 1024 MiB for gateway, payment and notification, 2048 MiB for order and inventory. The JVM heap is set to 75% of the container limit. In-process caches and queues must be bounded, and large data must be processed as streams.
+</evidence>
+<evidence id="ADR-002" type="ADR" section="context" similarity="0.28">
+Timeouts, retries and circuit breakers for external APIs (Context): Calls to external providers (payment provider, warehouse API, tax API, SMTP) had no timeout. When a provider was slow, threads piled up and the slowdown spread to our own services.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['gateway', 'notification', 'order']
+Possible from the graph only (not confirmed): ['inventory', 'payment']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: likely
+
+ALLOWED EVIDENCE IDS
+ADR-002, ADR-005, INC-005, INC-017, INC-019, LOG-0079, LOG-0082, LOG-0084, LOG-0087 
+
+{
+  "service": "order",
+  "window": {
+    "start": "2026-05-22T07:55:00Z",
+    "end": "2026-05-22T08:55:00Z",
+    "default": false
+  },
+  "uncertainty_level": "likely",
+  "uncertainty": "Likely: a similar past incident was found on the same service (INC-019, memory_exhaustion on order).",
+  "insufficient_evidence": false,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "gateway",
+      "notification",
+      "order"
+    ],
+    "possible": [
+      "inventory",
+      "payment"
+    ]
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0079",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "order",
+      "count": 4,
+      "first_seen": "2026-05-22T08:05:00.000Z",
+      "last_seen": "2026-05-22T08:24:36.929Z",
+      "text": "order: java.lang.OutOfMemoryError: Java heap space",
+      "similarity": 0.19,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "order"
+      ]
+    },
+    {
+      "id": "LOG-0080",
+      "type": "log group",
+      "role": "other own error",
+      "service": "order",
+      "count": 4,
+      "first_seen": "2026-05-22T08:05:03.078Z",
+      "last_seen": "2026-05-22T08:10:18.027Z",
+      "text": "order: Container restarted: memory limit exceeded (OOMKilled)",
+      "similarity": 0.3,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "order"
+      ]
+    },
+    {
+      "id": "LOG-0082",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "gateway",
+      "count": 3,
+      "first_seen": "2026-05-22T08:06:00.189Z",
+      "last_seen": "2026-05-22T08:22:30.007Z",
+      "text": "gateway: 504 Gateway Timeout: upstream order did not respond",
+      "similarity": 0.33,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "gateway",
+        "order"
+      ]
+    },
+    {
+      "id": "LOG-0084",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "notification",
+      "count": 2,
+      "first_seen": "2026-05-22T08:06:35.359Z",
+      "last_seen": "2026-05-22T08:18:32.394Z",
+      "text": "notification: 502 Bad Gateway from order",
+      "similarity": 0.35,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "notification",
+        "order"
+      ]
+    },
+    {
+      "id": "LOG-0087",
+      "type": "log group",
+      "role": "explained symptom",
+      "service": "notification",
+      "count": 3,
+      "first_seen": "2026-05-22T08:13:23.603Z",
+      "last_seen": "2026-05-22T08:22:09.002Z",
+      "text": "notification: Timeout calling order after 10000 ms",
+      "similarity": 0.38,
+      "propagation_hops": 1,
+      "propagation_path": [
+        "notification",
+        "order"
+      ]
+    },
+    {
+      "id": "INC-019",
+      "type": "incident",
+      "role": "reference",
+      "root_service": "order",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.59,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-005",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "order",
+      "failure_type": "db_pool_exhaustion",
+      "similarity": 0.49,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-017",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "order",
+      "failure_type": "db_pool_exhaustion",
+      "similarity": 0.46,
+      "proximity_hops": 0
+    },
+    {
+      "id": "ADR-005",
+      "type": "ADR",
+      "role": "rule",
+      "section": "decision",
+      "similarity": 0.54
+    },
+    {
+      "id": "ADR-002",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.28
+    }
+  ],
+  "likely_origin_failure": "java.lang.OutOfMemoryError on order",
+  "hypotheses": [
+    {
+      "statement": "The failure is a memory_exhaustion on order, as seen in the reference incident INC-019 (similarity 0.59) and same-type incidents (similarity 0.49 and 0.46).",
+      "evidence_ids": [
+        "LOG-0079"
+      ]
+    },
+    {
+      "statement": "The failure propagated to gateway via gateway -> order (504 Gateway Timeout), to notification via notification -> order (502 Bad Gateway and Timeout).",
+      "evidence_ids": [
+        "LOG-0082",
+        "LOG-0084",
+        "LOG-0087"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check if order's memory usage exceeded 1024 MiB (the limit for order) during the window to confirm the memory_exhaustion failure.",
+      "evidence_ids": [
+        "LOG-0079"
+      ]
+    },
+    {
+      "statement": "Check the order service's logs for 'Database connection pool exhausted' to confirm the failure was not a db_pool_exhaustion.",
+      "evidence_ids": [
+        "LOG-0079"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-019 was caused by processing large attachments in memory; check whether large attachments were processed today. INC-005 and INC-017 were caused by slow queries and thread count issues; check whether slow queries or thread count changes happened today. If none of these underlying causes is confirmed, check for the first_seen time of LOG-0079 (2026-05-22T08:05:00.000Z) for changes in the order service's memory usage or attachment processing.",
+      "evidence_ids": [
+        "INC-019",
+        "INC-005",
+        "INC-017"
+      ]
+    },
+    {
+      "kind": "alternative",
+      "statement": "If java.lang.OutOfMemoryError is not confirmed, check for db_pool_exhaustion on order, as in INC-005 and INC-017.",
+      "evidence_ids": [
+        "INC-005",
+        "INC-017"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "INC-005",
+    "INC-017",
+    "INC-019",
+    "LOG-0079",
+    "LOG-0082",
+    "LOG-0084",
+    "LOG-0087"
+  ],
+  "check": {
+    "valid": false,
+    "errors": [
+      "leads: a 'why' lead uses INC-005, which does not explain this failure",
+      "leads: a 'why' lead uses INC-017, which does not explain this failure"
+    ],
+    "form": [
+      "the reference incident INC-019 is named in the hypotheses but not among their evidence_ids",
+      "leads: the last 'why' lead is not the open lead ('If none of ...')"
+    ]
+  },
+  "model": "qwen3:4b",
+  "seconds": 284.4,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2610,
+    "prompt_s": 61.4,
+    "answer_tokens": 550,
+    "answer_s": 222.7,
+    "total_s": 284.3
+  }
+}

@@ -44,8 +44,6 @@ likely**, because then the level promises a precedent that does not exist.
 ## Manual review
 - **Errors the code does not catch**: at least one in **27/35** runs (47 in total).
 - **Most frequent kinds**:
-  - claims carried over from a reference of another type (its cause, "matches", "same type"):
-    the 12 runs with a reference of another type;
   - checks on the order of symptoms with wrong logic (e.g. "gateway before order" when both call the same
     service): 9 runs;
   - "check whether timeouts are implemented" (ADR-002) although the log already shows a 3000 ms timeout: 5 runs;

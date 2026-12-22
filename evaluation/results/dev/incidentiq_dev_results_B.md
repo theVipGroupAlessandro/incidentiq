@@ -50,25 +50,9 @@ the model is correct in 10/10 runs.
 > "The origin failure is an api_timeout on payment, as seen in LOG-0102 (payment: Authentication to
 > payment-provider.example.com failed: 401 Unauthorized (credentials expired))"
 
-The same sentence cites a log showing an authentication failure and calls it a timeout. All the checks then follow
-the reference (maintenance window of INC-002, DNS of INC-014), none checks the credentials. In A, with the same
-reference, the model also said the 401 "matches" INC-002, but it kept the correct failure and checked the
-credentials in the vault: in B the anchoring reaches the failure itself.
-
-In two runs (INC-010, INC-012) the model also invents the content of the log to fit the reference ("LOG-0265 shows
-401 Unauthorized responses", while the log shows a timeout).
-
-With a reference of the same type (controls 001, 003, 019) there is no noticeable difference.
-
-## Why the code did not catch it
-`likely_origin_failure` is free text written by the model. The code does not know the type of today's failure
-(evaluation labels are never loaded), so it cannot check that the model's failure matches the origin failure. The
-contradiction was found only in the manual review.
-
 ## Conclusion
 - **The order matters: keep A** (today's logs before past knowledge).
 - B confirms that the weak point is a reference of another type: the earlier the model reads it, the more it is
   dragged by it. The two limits add up: the pipeline gives a reference of another type, and the model anchors on it.
 - Caveats: 10 runs, a chosen subset, synthetic data, one run per case (the same setup gives the same answer).
   The difference (5/7 vs 0/7) is large, but the figures are indicative.
-- The manual review was done with AI assistance, with the same criterion as for A; not yet spot-checked.

@@ -123,7 +123,8 @@ Rules:
       path: the chain of calls from its service to the failure's service. A path shows how the failure
       may have reached the symptom; it does not prove it. Graph connections alone are not proof. Cite the
       ORIGIN FAILURE log and the symptoms' log groups. If no symptom is explained, say that the
-      propagation could not be reconstructed.
+      propagation could not be reconstructed. Copy each symptom's path exactly as shown in the evidence;
+      never rebuild it from the graph.
    Symptoms the origin failure does not explain are not shown to you: never attribute them to it.
    Never use an incident of type "different type" in the hypotheses. Name as affected only the services
    observed in today's logs; a service seen only in a past incident or in the graph may be named only as
@@ -146,6 +147,9 @@ Rules:
    c. if there is a reference, the last "why" lead starts with "If none of these underlying causes is
       confirmed": the failure stays the same but its cause is new; look for what changed just before the
       failure started (the first_seen time of the ORIGIN FAILURE log), citing that log.
+   d. if there is no reference: write no "why" lead from past incidents (a) and no "If none of these
+      underlying causes" lead. The "why" leads are then only the ADR rules (b) and one lead: look for what
+      changed just before the failure started (the first_seen time of the ORIGIN FAILURE log), citing that log.
    kind "alternative": after all the "why" leads, one lead for each failure of the "different type"
    incidents, citing every incident with that failure. Use only their failure, never their underlying
    cause (format: "If <origin failure> is not confirmed, check for <that failure> on <its service>, as in

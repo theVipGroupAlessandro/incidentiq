@@ -1,0 +1,195 @@
+INVESTIGATION
+Question: Customers do not receive order confirmation emails
+Selected service: notification
+Time window: 2026-06-17T09:37:00Z -> 2026-06-17T10:37:00Z
+Services the selected one calls (downstream): ['inventory', 'order', 'payment']
+
+ORIGIN FAILURE (earliest repeated own error of the selected service or a service it calls)
+<evidence id="LOG-0161" type="log group" service="notification" label="own" scope="failure search" count="16" first_seen="2026-06-17T09:47:00.000Z" last_seen="2026-06-17T10:26:31.256Z" similarity_to_question="0.36">
+notification: Request to smtp.example.com timed out after 3000 ms
+</evidence>
+
+SYMPTOMS EXPLAINED BY THE ORIGIN FAILURE (time order; path = chain of calls to the failure's service)
+none
+
+PAST INCIDENTS (similarity to the question; incident_type against the reference)
+Reference: INC-018 (api_timeout)
+<evidence id="INC-018" type="incident" root_service="notification" failure_type="api_timeout" similarity="0.70" incident_type="reference">
+Notification timeouts calling smtp.example.com. Symptoms: notification requests to smtp.example.com timed out and were retried. inventory reported timeouts and 5xx errors calling notification. order reported timeouts and 5xx errors calling notification. payment reported timeouts and 5xx errors calling notification. Underlying cause: Regional outage at smtp.example.com. Mitigation: Failed over to the provider's secondary region.
+</evidence>
+<evidence id="INC-012" type="incident" root_service="notification" failure_type="auth_failure" similarity="0.54" incident_type="different type">
+Notification authentication failures towards smtp.example.com. Symptoms: notification received 401 Unauthorized responses from smtp.example.com. Underlying cause: The token signing key was rotated without updating notification. Mitigation: Deployed the new key and documented the rotation procedure.
+</evidence>
+<evidence id="INC-007" type="incident" root_service="notification" failure_type="memory_exhaustion" similarity="0.33" incident_type="different type">
+Notification out of memory. Symptoms: notification threw OutOfMemoryError and its container was restarted repeatedly. Underlying cause: A large export loaded the whole dataset into memory. Mitigation: Changed the export to stream data in chunks.
+</evidence>
+
+ACCEPTED ARCHITECTURE DECISION RECORDS
+<evidence id="ADR-002" type="ADR" section="context" similarity="0.39">
+Timeouts, retries and circuit breakers for external APIs (Context): Calls to external providers (payment provider, warehouse API, tax API, SMTP) had no timeout. When a provider was slow, threads piled up and the slowdown spread to our own services.
+</evidence>
+<evidence id="ADR-001" type="ADR" section="decision" similarity="0.26">
+Database connection pool limits (Decision): Every service that uses the database gets a fixed connection pool of at most 50 connections. Requests wait at most 5 seconds for a free connection, then fail with a clear error. Pool usage is monitored and an alert fires when it stays above 80% for 5 minutes. Batch jobs must use their own, smaller pool and never share the pool of live traffic.
+</evidence>
+
+AFFECTED SERVICES (decided by the system)
+Observed in the logs: ['notification']
+Possible from the graph only (not confirmed): ['gateway', 'inventory', 'order', 'payment']
+
+UNCERTAINTY LEVEL (decided by the system, do not change it)
+Level: possible
+
+ALLOWED EVIDENCE IDS
+ADR-001, ADR-002, INC-007, INC-012, INC-018, LOG-0161 
+
+{
+  "service": "notification",
+  "window": {
+    "start": "2026-06-17T09:37:00Z",
+    "end": "2026-06-17T10:37:00Z",
+    "default": false
+  },
+  "uncertainty_level": "possible",
+  "uncertainty": "Possible: a similar past incident was found on the same service (INC-018, api_timeout on notification); no symptom is explained by the origin failure: the propagation could not be reconstructed.",
+  "insufficient_evidence": false,
+  "missing_context": false,
+  "possible_second_problem": false,
+  "affected_services": {
+    "observed": [
+      "notification"
+    ],
+    "possible": [
+      "gateway",
+      "inventory",
+      "order",
+      "payment"
+    ]
+  },
+  "retrieved_evidence": [
+    {
+      "id": "LOG-0161",
+      "type": "log group",
+      "role": "origin failure",
+      "service": "notification",
+      "count": 16,
+      "first_seen": "2026-06-17T09:47:00.000Z",
+      "last_seen": "2026-06-17T10:26:31.256Z",
+      "text": "notification: Request to smtp.example.com timed out after 3000 ms",
+      "similarity": 0.36,
+      "propagation_hops": 0,
+      "propagation_path": [
+        "notification"
+      ]
+    },
+    {
+      "id": "INC-018",
+      "type": "incident",
+      "role": "reference",
+      "root_service": "notification",
+      "failure_type": "api_timeout",
+      "similarity": 0.7,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-012",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "notification",
+      "failure_type": "auth_failure",
+      "similarity": 0.54,
+      "proximity_hops": 0
+    },
+    {
+      "id": "INC-007",
+      "type": "incident",
+      "role": "different type",
+      "root_service": "notification",
+      "failure_type": "memory_exhaustion",
+      "similarity": 0.33,
+      "proximity_hops": 0
+    },
+    {
+      "id": "ADR-002",
+      "type": "ADR",
+      "role": "rule",
+      "section": "context",
+      "similarity": 0.39
+    },
+    {
+      "id": "ADR-001",
+      "type": "ADR",
+      "role": "rule",
+      "section": "decision",
+      "similarity": 0.26
+    }
+  ],
+  "likely_origin_failure": "api_timeout on notification",
+  "hypotheses": [
+    {
+      "statement": "The failure is an api_timeout on notification, as seen in the reference incident INC-018 (api_timeout) and the same-type incidents (similarity 0.70 to reference).",
+      "evidence_ids": [
+        "LOG-0161",
+        "INC-018"
+      ]
+    },
+    {
+      "statement": "The propagation could not be reconstructed because no symptoms are explained by the origin failure.",
+      "evidence_ids": [
+        "LOG-0161"
+      ]
+    }
+  ],
+  "recommended_checks": [
+    {
+      "statement": "Check if the api_timeout on notification was caused by smtp.example.com being slow (as in INC-018) by looking at the logs for smtp.example.com's response times during the window.",
+      "evidence_ids": [
+        "LOG-0161"
+      ]
+    },
+    {
+      "statement": "Check if the api_timeout on notification was caused by a different provider (as in INC-012) by looking at the logs for notification's authentication responses to smtp.example.com.",
+      "evidence_ids": [
+        "LOG-0161"
+      ]
+    }
+  ],
+  "leads": [
+    {
+      "kind": "why",
+      "statement": "INC-018 was caused by a regional outage at smtp.example.com: check whether smtp.example.com had a regional outage today. INC-012 was caused by a token signing key rotation: check whether the token signing key was rotated today. If none of these underlying causes is confirmed, check for what changed just before the failure started (the first_seen time of LOG-0161).",
+      "evidence_ids": [
+        "INC-018",
+        "INC-012"
+      ]
+    }
+  ],
+  "evidence_ids": [
+    "INC-012",
+    "INC-018",
+    "LOG-0161"
+  ],
+  "check": {
+    "valid": false,
+    "errors": [
+      "leads: a 'why' lead uses INC-012, which does not explain this failure",
+      "recommended_checks: presents INC-012 as api_timeout, but it is auth_failure"
+    ],
+    "form": [
+      "recommended_checks: 'Check if the api_timeout on notification was caused by smtp.' uses an underlying cause: it belongs in the 'why' leads",
+      "recommended_checks: 'Check if the api_timeout on notification was caused by a dif' uses an underlying cause: it belongs in the 'why' leads",
+      "leads: no 'alternative' lead, although INC-007, INC-012 are incidents of a different type",
+      "leads: the last 'why' lead is not the open lead ('If none of ...')"
+    ]
+  },
+  "model": "qwen3:4b",
+  "seconds": 191.8,
+  "attempts": 1,
+  "ollama": {
+    "load_s": 0.0,
+    "prompt_tokens": 2117,
+    "prompt_s": 39.6,
+    "answer_tokens": 413,
+    "answer_s": 151.9,
+    "total_s": 191.7
+  }
+}
